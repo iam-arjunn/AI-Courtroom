@@ -1,4 +1,4 @@
-![Status](https://img.shields.io/badge/Status-Completed-brightgreen)
+![Status](https://img.shields.io/badge/Status-Completed-brightgreen) ![Category](https://img.shields.io/badge/Category-Project-blue)
 # AI-Courtroom
 
 A **full-stack multi-agent adversarial reasoning** application powered by **Python + FastAPI + LangChain + LangGraph + Google Gemini + Tavily Web Search** on the backend, and **React 19 + TypeScript + Tailwind CSS** on the frontend.
