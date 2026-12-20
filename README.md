@@ -1,4 +1,5 @@
-# ⚖️ AI-Courtroom
+![Status](https://img.shields.io/badge/Status-Completed-brightgreen)
+# AI-Courtroom
 
 A **full-stack multi-agent adversarial reasoning** application powered by **Python + FastAPI + LangChain + LangGraph + Google Gemini + Tavily Web Search** on the backend, and **React 19 + TypeScript + Tailwind CSS** on the frontend.
 
@@ -6,7 +7,7 @@ Submit any idea, decision, or open-ended recommendation query (e.g. *"Which is t
 
 ---
 
-## 🎯 Dual-Mode Courtroom
+## Dual-Mode Courtroom
 
 ### Mode 1 — Idea Evaluation (Pro vs. Con)
 > *"Should I migrate our monolith to microservices?"*
@@ -26,7 +27,7 @@ Submit any idea, decision, or open-ended recommendation query (e.g. *"Which is t
 
 ---
 
-## 🏗️ 5-Stage Pipeline (SSE Streamed)
+## 5-Stage Pipeline (SSE Streamed)
 
 ```
 IDLE → FRAMING → CLARIFYING → OPENING_ARGUMENTS → REBUTTALS → DELIBERATING → COMPLETED
@@ -43,7 +44,7 @@ IDLE → FRAMING → CLARIFYING → OPENING_ARGUMENTS → REBUTTALS → DELIBERA
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 - **Node.js** 18+
@@ -85,7 +86,7 @@ Click **Test Connection** to verify both backend and Gemini connectivity.
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 AI-Courtroom/
@@ -131,7 +132,7 @@ AI-Courtroom/
 
 ---
 
-## 🛠️ API Endpoints
+## API Endpoints
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -143,7 +144,3 @@ AI-Courtroom/
 | `GET` | `/api/health` | Health status and active case count |
 
 ---
-
-## 📜 License
-
-MIT
