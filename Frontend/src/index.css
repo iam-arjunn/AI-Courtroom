@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #334155;
+    border-radius: 3px;
+  }
+
+  textarea {
+    field-sizing: content;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-slate-800/60 backdrop-blur-sm border border-slate-700/50 rounded-xl;
+  }
+
+  .glass-panel-darker {
+    @apply bg-slate-900/80 backdrop-blur-sm border border-slate-700/40 rounded-xl;
+  }
+
+  .btn-primary {
+    @apply px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg
+           transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-slate-900;
+  }
+
+  .btn-ghost {
+    @apply px-4 py-2 text-slate-300 hover:text-white hover:bg-slate-700/50 rounded-lg
+           transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-slate-500;
+  }
+
+  .btn-danger {
+    @apply px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-medium rounded-lg
+           transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-rose-500
+           focus:ring-offset-2 focus:ring-offset-slate-900;
+  }
+}
