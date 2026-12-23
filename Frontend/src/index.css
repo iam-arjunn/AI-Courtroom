@@ -53,3 +53,42 @@
            focus:ring-offset-2 focus:ring-offset-slate-900;
   }
 }
+
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-card {
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a {
+    text-decoration: underline !important;
+    color: #1d4ed8 !important;
+    word-break: break-all;
+  }
+
+  a::after {
+    content: " (" attr(href) ")";
+    font-size: 9px;
+    color: #4b5563;
+  }
+}

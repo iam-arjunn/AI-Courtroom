@@ -1,20 +1,20 @@
 import { useState, useCallback, useEffect } from 'react';
-import type { CourtCase } from '../types/courtroom';
+import type { HistoryEntry } from '../types/courtroom';
 
 /**
- * Storage key for persisting courtroom case history in browser localStorage.
+ * Storage key for persisting courtroom case & tournament history in browser localStorage.
  */
 const HISTORY_STORAGE_KEY = 'ai-courtroom-history';
 
 /**
- * Maximum number of historical court cases retained in storage.
+ * Maximum number of historical entries retained in storage.
  */
 const MAX_HISTORY_CASES = 50;
 
 /**
- * Safely loads and parses historical cases from localStorage, sorted newest-first.
+ * Safely loads and parses historical entries from localStorage, sorted newest-first.
  */
-function loadStoredHistory(): CourtCase[] {
+function loadStoredHistory(): HistoryEntry[] {
   if (typeof window === 'undefined') {
     return [];
   }
@@ -25,8 +25,8 @@ function loadStoredHistory(): CourtCase[] {
 
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      const caseList = parsed as CourtCase[];
-      return [...caseList].sort((a, b) => {
+      const list = parsed as HistoryEntry[];
+      return [...list].sort((a, b) => {
         const timeA = new Date(a.createdAt).getTime();
         const timeB = new Date(b.createdAt).getTime();
         if (Number.isNaN(timeA) || Number.isNaN(timeB)) return 0;
@@ -41,31 +41,26 @@ function loadStoredHistory(): CourtCase[] {
 }
 
 /**
- * React hook for managing CourtCase history in localStorage.
- * Ensures cases are retained up to MAX_HISTORY_CASES and sorted newest-first.
+ * React hook for managing both tournament and legacy case history in localStorage.
+ * Ensures entries are deduplicated by ID, sorted newest-first, and capped at 50.
  */
 export function useHistory(): {
-  cases: CourtCase[];
-  addCase: (courtCase: CourtCase) => void;
+  cases: HistoryEntry[];
+  addCase: (entry: HistoryEntry) => void;
   removeCase: (id: string) => void;
   clearHistory: () => void;
-  getCaseById: (id: string) => CourtCase | undefined;
+  getCaseById: (id: string) => HistoryEntry | undefined;
 } {
-  const [cases, setCases] = useState<CourtCase[]>(loadStoredHistory);
+  const [cases, setCases] = useState<HistoryEntry[]>(loadStoredHistory);
 
-  // Synchronize on mount
   useEffect(() => {
-    const loaded = loadStoredHistory();
-    setCases(loaded);
+    setCases(loadStoredHistory());
   }, []);
 
-  /**
-   * Prepends a new case to the history, deduplicating by ID and capping at 50 cases.
-   */
-  const addCase = useCallback((courtCase: CourtCase) => {
+  const addCase = useCallback((entry: HistoryEntry) => {
     setCases((prev) => {
-      const filtered = prev.filter((item) => item.id !== courtCase.id);
-      const updated = [courtCase, ...filtered].slice(0, MAX_HISTORY_CASES);
+      const filtered = prev.filter((item) => item.id !== entry.id);
+      const updated = [entry, ...filtered].slice(0, MAX_HISTORY_CASES);
 
       try {
         if (typeof window !== 'undefined') {
@@ -79,9 +74,6 @@ export function useHistory(): {
     });
   }, []);
 
-  /**
-   * Removes a case by its unique ID and updates localStorage.
-   */
   const removeCase = useCallback((id: string) => {
     setCases((prev) => {
       const updated = prev.filter((item) => item.id !== id);
@@ -98,9 +90,6 @@ export function useHistory(): {
     });
   }, []);
 
-  /**
-   * Clears all cases from memory and removes the localStorage entry.
-   */
   const clearHistory = useCallback(() => {
     setCases([]);
 
@@ -113,14 +102,9 @@ export function useHistory(): {
     }
   }, []);
 
-  /**
-   * Retrieves a specific case from the current history by ID.
-   */
   const getCaseById = useCallback(
-    (id: string): CourtCase | undefined => {
-      return cases.find((item) => item.id === id);
-    },
-    [cases]
+    (id: string): HistoryEntry | undefined => cases.find((item) => item.id === id),
+    [cases],
   );
 
   return {

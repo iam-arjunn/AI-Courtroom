@@ -16,6 +16,8 @@ import {
   Globe,
   Search,
   RefreshCw,
+  Swords,
+  MessageCircleQuestion,
 } from 'lucide-react';
 import { fetchAvailableModels, testConnection } from '../services/api';
 import { AVAILABLE_MODELS, type AppSettings } from '../types/courtroom';
@@ -25,6 +27,8 @@ export interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
+  replanMode?: boolean;
+  onSaveAndReplan?: () => void;
 }
 
 type ConnectionStatus = 'idle' | 'testing' | 'success' | 'failure';
@@ -38,6 +42,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
+  replanMode = false,
+  onSaveAndReplan,
 }) => {
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
   const [showTavilyKey, setShowTavilyKey] = useState<boolean>(false);
@@ -416,6 +422,131 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
+        {/* 6. Tournament Budget & Questioning Controls */}
+        <section className="pt-2 border-t border-slate-700/50 space-y-4">
+          <div className="flex items-center gap-2">
+            <Swords className="w-4 h-4 text-amber-400" aria-hidden="true" />
+            <span className="text-sm font-semibold text-slate-200">
+              Tournament Limits &amp; Mid-Trial Q&amp;A
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1 bg-slate-900/40 p-3 rounded-xl border border-slate-700/40">
+              <label
+                htmlFor="max-trials"
+                className="text-xs font-medium text-slate-300 block"
+              >
+                Max Trials
+              </label>
+              <input
+                id="max-trials"
+                type="number"
+                min={1}
+                max={20}
+                value={settings.maxTrials}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                  onUpdateSettings({ maxTrials: val });
+                }}
+                className="w-full bg-slate-900/80 border border-slate-700/50 rounded-lg px-2.5 py-1.5 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <div className="space-y-1 bg-slate-900/40 p-3 rounded-xl border border-slate-700/40">
+              <label
+                htmlFor="max-turns"
+                className="text-xs font-medium text-slate-300 block"
+              >
+                Max Turns / Trial
+              </label>
+              <input
+                id="max-turns"
+                type="number"
+                min={1}
+                max={10}
+                value={settings.maxTurnsPerTrial}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(10, Number(e.target.value) || 1));
+                  onUpdateSettings({ maxTurnsPerTrial: val });
+                }}
+                className="w-full bg-slate-900/80 border border-slate-700/50 rounded-lg px-2.5 py-1.5 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <div className="space-y-1 bg-slate-900/40 p-3 rounded-xl border border-slate-700/40">
+              <label
+                htmlFor="token-limit"
+                className="text-xs font-medium text-slate-300 block"
+              >
+                Token Limit
+              </label>
+              <input
+                id="token-limit"
+                type="number"
+                min={1150}
+                max={200000}
+                step={500}
+                value={settings.tokenLimit}
+                onChange={(e) => {
+                  const val = Math.max(1150, Math.min(200000, Number(e.target.value) || 4000));
+                  onUpdateSettings({ tokenLimit: val });
+                }}
+                className="w-full bg-slate-900/80 border border-slate-700/50 rounded-lg px-2.5 py-1.5 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/40 p-3.5 rounded-xl border border-slate-700/40">
+            <label
+              htmlFor="allow-mid-trial-q"
+              className="flex items-start gap-2.5 cursor-pointer"
+            >
+              <input
+                id="allow-mid-trial-q"
+                type="checkbox"
+                checked={settings.allowMidTrialQuestions}
+                onChange={(e) =>
+                  onUpdateSettings({ allowMidTrialQuestions: e.target.checked })
+                }
+                className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-800 accent-amber-500"
+              />
+              <span>
+                <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <MessageCircleQuestion className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  Allow Mid-Trial Questions
+                </span>
+                <span className="text-[11px] text-slate-400 block">
+                  Let counsels pause a trial to ask for missing personal context.
+                </span>
+              </span>
+            </label>
+
+            {settings.allowMidTrialQuestions && (
+              <div className="flex items-center gap-2 shrink-0">
+                <label
+                  htmlFor="max-q-per-trial"
+                  className="text-xs text-slate-300"
+                >
+                  Max Qs/Trial
+                </label>
+                <input
+                  id="max-q-per-trial"
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={settings.maxQuestionsPerTrial}
+                  onChange={(e) => {
+                    const val = Math.max(1, Math.min(5, Number(e.target.value) || 1));
+                    onUpdateSettings({ maxQuestionsPerTrial: val });
+                  }}
+                  className="w-16 bg-slate-900/80 border border-slate-700/50 rounded-lg px-2 py-1 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* 7. Test Connection */}
         <section className="pt-2 border-t border-slate-700/50 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -475,7 +606,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </section>
 
-        {/* Footer hint */}
+        {/* Footer hint / Re-plan CTA */}
+        {replanMode && onSaveAndReplan && (
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-ghost text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onSaveAndReplan}
+              className="rounded-lg bg-amber-500 hover:bg-amber-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors cursor-pointer"
+            >
+              Re-plan With New Limits
+            </button>
+          </div>
+        )}
+
         <div className="text-center pt-2 border-t border-slate-700/50">
           <p className="text-[11px] text-slate-500">
             All keys are stored only in your browser&apos;s localStorage — never

@@ -84,6 +84,11 @@ export interface AppSettings {
   model: string;
   advocateTemperature: number;
   judgeTemperature: number;
+  maxTrials: number;
+  maxTurnsPerTrial: number;
+  tokenLimit: number;
+  allowMidTrialQuestions: boolean;
+  maxQuestionsPerTrial: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -93,6 +98,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   model: 'gemini-3.5-flash-lite',
   advocateTemperature: 0.8,
   judgeTemperature: 0.2,
+  maxTrials: 5,
+  maxTurnsPerTrial: 3,
+  tokenLimit: 16000,
+  allowMidTrialQuestions: true,
+  maxQuestionsPerTrial: 1,
 };
 
 export const AVAILABLE_MODELS = [
@@ -123,4 +133,143 @@ export interface ToastMessage {
   type: ToastType;
   title: string;
   message: string;
+}
+
+
+// ─── Tournament Engine Types (v3) ──────────────────────────────────────────────
+
+export interface SourceItem {
+  title: string;
+  url: string;
+}
+
+export interface TranscriptEntry {
+  speaker: string;
+  seat: 'c1' | 'c2';
+  candidate: string;
+  turn: number;
+  argument: string;
+}
+
+export interface MidTrialQuestion {
+  questionId: string;
+  trialNumber: number;
+  turn: number;
+  fromCounsel: string;
+  question: string;
+  purpose: string;
+  answer?: string;
+}
+
+export interface PrePlanQuestion {
+  id: string;
+  question: string;
+  purpose: string;
+}
+
+export interface TrialPlan {
+  numTrials: number;
+  turnsPerTrial: number;
+  candidates: string[];
+  estimatedTokens: number;
+  estimatedSeconds: number;
+  rationale: string;
+  needsClarification?: boolean;
+  clarifyingQuestions?: PrePlanQuestion[];
+}
+
+export interface TrialResult {
+  trialNumber: number;
+  counsel1Name: string;
+  counsel2Name: string;
+  c1Candidate: string;
+  c2Candidate: string;
+  winnerCounsel: string;
+  winnerCandidate: string;
+  loserCandidate: string;
+  scoreCounsel1: number;
+  scoreCounsel2: number;
+  keyPoints: string[];
+  judgeReasoning: string;
+  summaryForNextTrial: string;
+  sources: SourceItem[];
+  transcript: TranscriptEntry[];
+}
+
+export interface TournamentVerdict {
+  sessionId: string;
+  isPartial: boolean;
+  canResume: boolean;
+  completedTrials: number;
+  totalTrials: number;
+  championCandidate: string;
+  championCounsel: string;
+  executiveSummary: string;
+  decisiveFactors: string[];
+  conditionsOrNextSteps: string[];
+  trials: TrialResult[];
+  qaNotes: MidTrialQuestion[];
+}
+
+export interface TournamentSettings {
+  maxTrials: number;
+  maxTurnsPerTrial: number;
+  tokenLimit: number;
+  allowMidTrialQuestions: boolean;
+  maxQuestionsPerTrial: number;
+}
+
+export interface TrialStartEvent {
+  sessionId: string;
+  trialNumber: number;
+  totalTrials: number;
+  counsel1Name: string;
+  counsel2Name: string;
+  c1Candidate: string;
+  c2Candidate: string;
+  turnsPerTrial: number;
+  message: string;
+}
+
+export interface TurnEvent {
+  trialNumber: number;
+  totalTrials: number;
+  turnsPerTrial: number;
+  speaker: string;
+  seat: 'c1' | 'c2';
+  candidate: string;
+  turn: number;
+  argument: string;
+}
+
+export interface JudgingEvent {
+  trialNumber: number;
+  totalTrials: number;
+  message: string;
+}
+
+export interface AskUserEvent {
+  sessionId: string;
+  questionId: string;
+  trialNumber: number;
+  turn: number;
+  fromCounsel: string;
+  question: string;
+  purpose: string;
+}
+
+export interface TournamentHistoryRecord {
+  id: string;
+  kind: 'TOURNAMENT';
+  userPrompt: string;
+  verdict: TournamentVerdict;
+  createdAt: string;
+}
+
+export type HistoryEntry = CourtCase | TournamentHistoryRecord;
+
+export function isTournamentHistoryRecord(
+  entry: HistoryEntry,
+): entry is TournamentHistoryRecord {
+  return 'kind' in entry && entry.kind === 'TOURNAMENT';
 }

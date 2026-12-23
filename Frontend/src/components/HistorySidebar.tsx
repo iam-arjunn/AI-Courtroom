@@ -8,13 +8,17 @@ import {
   AlertOctagon,
   Scale,
 } from 'lucide-react';
-import type { CourtCase, VerdictOutcome } from '../types/courtroom';
+import {
+  isTournamentHistoryRecord,
+  type HistoryEntry,
+  type VerdictOutcome,
+} from '../types/courtroom';
 
 export interface HistorySidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  cases: CourtCase[];
-  onLoadCase: (c: CourtCase) => void;
+  cases: HistoryEntry[];
+  onLoadCase: (c: HistoryEntry) => void;
   onDeleteCase: (id: string) => void;
   onClearHistory: () => void;
 }
@@ -231,7 +235,86 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                 </p>
               </div>
             ) : (
-              cases.map((courtCase) => {
+              cases.map((entry) => {
+                if (isTournamentHistoryRecord(entry)) {
+                  const isPartial = entry.verdict.isPartial;
+                  return (
+                    <div
+                      key={entry.id}
+                      onClick={() => {
+                        onLoadCase(entry);
+                        onClose();
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onLoadCase(entry);
+                          onClose();
+                        }
+                      }}
+                      className="p-4 rounded-xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/40 hover:border-slate-600/70 transition-all duration-200 cursor-pointer group flex flex-col gap-2.5 relative shadow-sm"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
+                            TOURNAMENT
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border ${
+                              isPartial
+                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            }`}
+                          >
+                            {isPartial ? 'Interim' : 'Final'}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCase(entry.id);
+                          }}
+                          aria-label={`Delete tournament: ${entry.userPrompt}`}
+                          className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors focus:outline-none focus:ring-1 focus:ring-rose-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <h4 className="text-sm font-semibold text-slate-100 group-hover:text-indigo-200 transition-colors line-clamp-2 leading-snug">
+                        {entry.userPrompt}
+                      </h4>
+
+                      <p className="text-xs text-slate-400 line-clamp-1">
+                        Winner:{' '}
+                        <span className="text-slate-300 font-medium">
+                          {entry.verdict.championCandidate}
+                        </span>
+                        <span className="text-slate-500">
+                          {' '}
+                          • {entry.verdict.completedTrials}/{entry.verdict.totalTrials} trials
+                        </span>
+                      </p>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-700/40 text-[11px] text-slate-400">
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                          {formatRelativeTimestamp(entry.createdAt)}
+                        </span>
+                        <span className="flex items-center gap-1 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium">
+                          Load Case
+                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const courtCase = entry;
                 const isSingleIdea = courtCase.framing.caseMode === 'SINGLE_IDEA';
                 const verdictBadge = getVerdictBadgeInfo(courtCase.verdict.verdictOutcome);
 

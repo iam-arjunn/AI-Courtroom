@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Optional
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,7 +47,7 @@ class OrchestratorState(str, Enum):
     ERROR = "ERROR"
 
 
-# ─── Stage Outputs ───────────────────────────────────────────────────────────────
+# ─── Legacy Single-Case Models ───────────────────────────────────────────────────
 
 
 class CaseFraming(CamelModel):
@@ -106,9 +106,6 @@ class CourtCase(CamelModel):
     )
 
 
-# ─── API Request / Response Models ───────────────────────────────────────────────
-
-
 class CaseStartRequest(CamelModel):
     prompt: str
     gemini_api_key: str
@@ -133,3 +130,116 @@ class StepProgress(CamelModel):
     message: str
     counsel1_label: Optional[str] = None
     counsel2_label: Optional[str] = None
+
+
+# ─── Tournament Engine Models ────────────────────────────────────────────────────
+
+
+class CaseValidationResult(CamelModel):
+    is_valid_case: bool
+    reason: str = ""
+
+
+class SourceItem(CamelModel):
+    title: str
+    url: str
+
+
+class TranscriptEntry(CamelModel):
+    speaker: str
+    seat: str  # "c1" | "c2"
+    candidate: str
+    turn: int
+    argument: str
+
+
+class MidTrialQuestion(CamelModel):
+    question_id: str
+    trial_number: int
+    turn: int
+    from_counsel: str
+    question: str
+    purpose: str
+    answer: Optional[str] = None
+
+
+class PrePlanQuestion(CamelModel):
+    id: str
+    question: str
+    purpose: str = ""
+
+
+class TrialPlan(CamelModel):
+    num_trials: int = 1
+    turns_per_trial: int = 1
+    candidates: list[str] = Field(default_factory=list)
+    estimated_tokens: int = 0
+    estimated_seconds: int = 0
+    rationale: str = ""
+    needs_clarification: bool = False
+    clarifying_questions: list[PrePlanQuestion] = Field(default_factory=list)
+
+
+class TrialResult(CamelModel):
+    trial_number: int
+    counsel1_name: str
+    counsel2_name: str
+    c1_candidate: str
+    c2_candidate: str
+    winner_counsel: str
+    winner_candidate: str
+    loser_candidate: str
+    score_counsel1: float
+    score_counsel2: float
+    key_points: list[str]
+    judge_reasoning: str
+    summary_for_next_trial: str = ""
+    sources: list[SourceItem] = Field(default_factory=list)
+    transcript: list[TranscriptEntry] = Field(default_factory=list)
+
+
+class TournamentVerdict(CamelModel):
+    session_id: str
+    is_partial: bool
+    can_resume: bool
+    completed_trials: int
+    total_trials: int
+    champion_candidate: str
+    champion_counsel: str
+    executive_summary: str
+    decisive_factors: list[str]
+    conditions_or_next_steps: list[str]
+    trials: list[TrialResult] = Field(default_factory=list)
+    qa_notes: list[MidTrialQuestion] = Field(default_factory=list)
+
+
+class TournamentPlanRequest(CamelModel):
+    prompt: str
+    gemini_api_key: str
+    model: str = "gemini-3.5-flash-lite"
+    max_trials: int = 5
+    max_turns_per_trial: int = 3
+    token_limit: int = 16000
+    extra_context: str = ""
+    skip_clarification: bool = False
+
+
+class TournamentStartRequest(CamelModel):
+    prompt: str
+    gemini_api_key: str
+    tavily_api_key: str = ""
+    model: str = "gemini-3.5-flash-lite"
+    advocate_temperature: float = 0.7
+    judge_temperature: float = 0.2
+    max_trials: int = 5
+    max_turns_per_trial: int = 3
+    token_limit: int = 16000
+    allow_mid_trial_questions: bool = True
+    max_questions_per_trial: int = 1
+    extra_context: str = ""
+    plan: Optional[TrialPlan] = None
+
+
+class TournamentAnswerRequest(CamelModel):
+    question_id: str
+    answer: str = ""
