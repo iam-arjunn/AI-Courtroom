@@ -124,6 +124,12 @@ class TestConnectionRequest(CamelModel):
     model: str = "gemini-3.5-flash-lite"
 
 
+class SupabaseSetupRequest(CamelModel):
+    project_url_or_ref: str
+    access_token: str
+    table_name: str = "courtroom_history"
+
+
 class StepProgress(CamelModel):
     state: OrchestratorState
     case_mode: Optional[CaseMode] = None

@@ -77,6 +77,8 @@ export interface CourtCase {
 }
 
 // ─── Application Settings ───────────────────────────────────────────────────
+export type HistoryStorageMode = 'indexeddb' | 'supabase';
+
 export interface AppSettings {
   apiKey: string;
   tavilyApiKey: string;
@@ -90,6 +92,10 @@ export interface AppSettings {
   maxQuestionsPerTrial: number;
   enableJuryPanel: boolean;
   enableFactCheck: boolean;
+  historyStorageMode: HistoryStorageMode;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  supabaseTable: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -105,6 +111,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxQuestionsPerTrial: 1,
   enableJuryPanel: true,
   enableFactCheck: true,
+  historyStorageMode: 'indexeddb',
+  supabaseUrl: '',
+  supabaseAnonKey: '',
+  supabaseTable: 'courtroom_history',
 };
 
 export const AVAILABLE_MODELS = [

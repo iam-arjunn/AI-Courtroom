@@ -1,5 +1,14 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Trash2, Clock, ChevronRight, AlertOctagon, Search } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  X,
+  Trash2,
+  Clock,
+  ChevronRight,
+  AlertOctagon,
+  Search,
+  Download,
+  Upload,
+} from 'lucide-react';
 import {
   isTournamentHistoryRecord,
   type HistoryEntry,
@@ -10,9 +19,12 @@ export interface HistorySidebarProps {
   isOpen: boolean;
   onClose: () => void;
   cases: HistoryEntry[];
+  storageLabel?: string;
+  storageError?: string | null;
   onLoadCase: (c: HistoryEntry) => void;
   onDeleteCase: (id: string) => void;
   onClearHistory: () => void;
+  onImportCases?: (entries: HistoryEntry[]) => Promise<void>;
 }
 
 function formatRelativeTimestamp(isoDate: string): string {
@@ -65,13 +77,51 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
   isOpen,
   onClose,
   cases,
+  storageLabel = 'IndexedDB',
+  storageError = null,
   onLoadCase,
   onDeleteCase,
   onClearHistory,
+  onImportCases,
 }) => {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'FINAL' | 'INTERIM'>('ALL');
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(cases, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ai-courtroom-archive-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportCases) return;
+    setImportNotice(null);
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      if (!Array.isArray(parsed)) {
+        throw new Error('Expected a JSON array of cases.');
+      }
+      await onImportCases(parsed as HistoryEntry[]);
+      setImportNotice(`Imported ${String(parsed.length)} record(s).`);
+      window.setTimeout(() => setImportNotice(null), 3000);
+    } catch (err) {
+      setImportNotice(err instanceof Error ? err.message : 'Import failed.');
+    }
+  };
 
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -148,16 +198,60 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
               <span className="font-mono text-[11px] text-zinc-500 tabular">
                 {cases.length}
               </span>
+              <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
+                {storageLabel}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close case history"
-              className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              {onImportCases && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    onChange={(e) => void handleImportFile(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Import JSON archive"
+                    className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {cases.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  title="Export JSON archive"
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close case history"
+                className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+
+          {(storageError || importNotice) && (
+            <div className="px-5 py-2 border-b border-zinc-800 bg-[#0b0b0d] text-[11px] text-zinc-300">
+              {storageError ? (
+                <span className="text-rose-300">{storageError}</span>
+              ) : (
+                <span className="text-emerald-400">{importNotice}</span>
+              )}
+            </div>
+          )}
 
           {/* Search & Filter */}
           {cases.length > 0 && (

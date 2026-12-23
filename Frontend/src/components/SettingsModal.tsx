@@ -8,9 +8,21 @@ import {
   XCircle,
   Loader2,
   RefreshCw,
+  Copy,
+  Check,
+  Database,
 } from 'lucide-react';
 import { fetchAvailableModels, testConnection } from '../services/api';
-import { AVAILABLE_MODELS, type AppSettings } from '../types/courtroom';
+import {
+  buildSupabaseSetupSql,
+  setupSupabaseTable,
+  testSupabaseTable,
+} from '../services/historyStorage';
+import {
+  AVAILABLE_MODELS,
+  type AppSettings,
+  type HistoryStorageMode,
+} from '../types/courtroom';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -39,6 +51,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [showApiKey, setShowApiKey] = useState(false);
   const [showTavilyKey, setShowTavilyKey] = useState(false);
+  const [showAnonKey, setShowAnonKey] = useState(false);
+  const [showPat, setShowPat] = useState(false);
+  // One-time PAT kept strictly in memory — never persisted to localStorage
+  const [supabasePat, setSupabasePat] = useState('');
+  const [storageStatus, setStorageStatus] = useState<ConnectionStatus>('idle');
+  const [storageFeedback, setStorageFeedback] = useState('');
+  const [copiedSql, setCopiedSql] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
   const [feedbackMessage, setFeedbackMessage] = useState('');
   const [liveModels, setLiveModels] = useState<Array<{ value: string; label: string }>>([]);
@@ -114,6 +133,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setFeedbackMessage(
         err instanceof Error ? err.message : 'Unknown communication error.',
       );
+    }
+  };
+
+  const handleSetupSupabase = async (): Promise<void> => {
+    if (!settings.supabaseUrl.trim()) {
+      setStorageStatus('failure');
+      setStorageFeedback('Enter your Supabase Project URL first.');
+      return;
+    }
+    if (!supabasePat.trim()) {
+      setStorageStatus('failure');
+      setStorageFeedback('Enter your one-time Supabase Personal Access Token (sbp_...).');
+      return;
+    }
+    setStorageStatus('testing');
+    setStorageFeedback('');
+    try {
+      const res = await setupSupabaseTable({
+        projectUrlOrRef: settings.supabaseUrl,
+        accessToken: supabasePat,
+        tableName: settings.supabaseTable || 'courtroom_history',
+      });
+      // Immediately clear PAT from memory after one-time setup
+      setSupabasePat('');
+      if (settings.supabaseAnonKey.trim()) {
+        await testSupabaseTable({
+          mode: 'supabase',
+          supabaseUrl: settings.supabaseUrl,
+          supabaseAnonKey: settings.supabaseAnonKey,
+          supabaseTable: res.tableName,
+        });
+        setStorageFeedback(
+          `Table 'public.${res.tableName}' created and verified with your Anon Key. Token cleared from memory.`,
+        );
+      } else {
+        setStorageFeedback(
+          `Table 'public.${res.tableName}' created. Token cleared — now paste your Anon Key to enable sync.`,
+        );
+      }
+      setStorageStatus('success');
+    } catch (err: unknown) {
+      setStorageStatus('failure');
+      setStorageFeedback(
+        err instanceof Error ? err.message : 'Failed to configure Supabase table.',
+      );
+    }
+  };
+
+  const handleTestSupabaseAccess = async (): Promise<void> => {
+    setStorageStatus('testing');
+    setStorageFeedback('');
+    try {
+      await testSupabaseTable({
+        mode: 'supabase',
+        supabaseUrl: settings.supabaseUrl,
+        supabaseAnonKey: settings.supabaseAnonKey,
+        supabaseTable: settings.supabaseTable || 'courtroom_history',
+      });
+      setStorageStatus('success');
+      setStorageFeedback('Read access verified. History will sync to your Supabase table.');
+    } catch (err: unknown) {
+      setStorageStatus('failure');
+      setStorageFeedback(err instanceof Error ? err.message : 'Supabase check failed.');
+    }
+  };
+
+  const handleCopySql = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(
+        buildSupabaseSetupSql(settings.supabaseTable || 'courtroom_history'),
+      );
+      setCopiedSql(true);
+      window.setTimeout(() => setCopiedSql(false), 2000);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -451,6 +545,180 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </label>
             </div>
+          </section>
+
+          {/* History Storage (BYOS) */}
+          <section className="space-y-4 pt-5 border-t border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <Database className="w-3.5 h-3.5 text-zinc-400" />
+              <div className="label-eyebrow">Case History Storage (BYOS)</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'indexeddb', title: 'Browser IndexedDB', desc: 'Zero setup · Private local' },
+                  { id: 'supabase', title: 'My Supabase', desc: 'Auto-setup · Cloud sync' },
+                ] as const
+              ).map((opt) => {
+                const active = settings.historyStorageMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onUpdateSettings({ historyStorageMode: opt.id as HistoryStorageMode });
+                      setStorageStatus('idle');
+                      setStorageFeedback('');
+                    }}
+                    className={`text-left rounded-lg border px-3.5 py-2.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'border-zinc-500 bg-zinc-900 text-zinc-100'
+                        : 'border-zinc-800 bg-[#0c0c0e] text-zinc-400 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="text-xs font-medium">{opt.title}</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5">{opt.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {settings.historyStorageMode === 'supabase' && (
+              <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-4">
+                <div className="space-y-1">
+                  <label htmlFor="sb-url" className="text-xs font-medium text-zinc-300 block">
+                    Supabase Project URL
+                  </label>
+                  <input
+                    id="sb-url"
+                    type="text"
+                    value={settings.supabaseUrl}
+                    onChange={(e) => onUpdateSettings({ supabaseUrl: e.target.value })}
+                    placeholder="https://abcdefghij.supabase.co"
+                    className={`${inputClass} font-mono text-xs`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2 space-y-1">
+                    <label htmlFor="sb-anon" className="text-xs font-medium text-zinc-300 block">
+                      Anon Key
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="sb-anon"
+                        type={showAnonKey ? 'text' : 'password'}
+                        value={settings.supabaseAnonKey}
+                        onChange={(e) => onUpdateSettings({ supabaseAnonKey: e.target.value })}
+                        placeholder="eyJ..."
+                        className={`${inputClass} font-mono text-xs pr-9`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAnonKey((p) => !p)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showAnonKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="sb-table" className="text-xs font-medium text-zinc-300 block">
+                      Table Name
+                    </label>
+                    <input
+                      id="sb-table"
+                      type="text"
+                      value={settings.supabaseTable}
+                      onChange={(e) => onUpdateSettings({ supabaseTable: e.target.value })}
+                      placeholder="courtroom_history"
+                      className={`${inputClass} font-mono text-xs`}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-zinc-800/70">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="sb-pat" className="text-xs font-medium text-zinc-300">
+                      One-Time Personal Access Token <span className="text-zinc-500 font-normal">(sbp_…)</span>
+                    </label>
+                    <a
+                      href="https://supabase.com/dashboard/account/tokens"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100"
+                    >
+                      Create token
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="sb-pat"
+                      type={showPat ? 'text' : 'password'}
+                      value={supabasePat}
+                      onChange={(e) => setSupabasePat(e.target.value)}
+                      placeholder="sbp_... (used once to create table — never saved)"
+                      className={`${inputClass} font-mono text-xs pr-9`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPat((p) => !p)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showPat ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Used strictly once via the backend to create the table &amp; RLS policy, then cleared immediately from memory.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={storageStatus === 'testing'}
+                    onClick={() => void handleSetupSupabase()}
+                    className="btn-primary inline-flex items-center gap-1.5 text-xs py-1.5 px-3 cursor-pointer"
+                  >
+                    {storageStatus === 'testing' && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>Setup Table &amp; Test</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={storageStatus === 'testing'}
+                    onClick={() => void handleTestSupabaseAccess()}
+                    className="btn-secondary text-xs py-1.5 px-3 cursor-pointer"
+                  >
+                    Test Access
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySql()}
+                    className="btn-ghost inline-flex items-center gap-1 text-xs py-1.5 cursor-pointer"
+                  >
+                    {copiedSql ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedSql ? 'SQL Copied' : 'Copy SQL'}</span>
+                  </button>
+                </div>
+
+                {storageStatus === 'success' && (
+                  <div className="flex items-start gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-400">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{storageFeedback}</span>
+                  </div>
+                )}
+
+                {storageStatus === 'failure' && (
+                  <div className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-300">
+                    <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{storageFeedback}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Diagnostics */}

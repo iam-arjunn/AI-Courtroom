@@ -1,106 +1,101 @@
 import { useState, useCallback, useEffect } from 'react';
+import {
+  clearHistoryEntries,
+  deleteHistoryEntry,
+  importHistoryEntries,
+  isSupabaseConfigured,
+  listHistory,
+  saveHistoryEntry,
+  type HistoryStorageConfig,
+} from '../services/historyStorage';
 import type { HistoryEntry } from '../types/courtroom';
 
-/**
- * Storage key for persisting courtroom case & tournament history in browser localStorage.
- */
-const HISTORY_STORAGE_KEY = 'ai-courtroom-history';
+const MAX_HISTORY_CASES = 200;
 
 /**
- * Maximum number of historical entries retained in storage.
+ * React hook for managing case & tournament history using the user's configured
+ * BYOS storage backend (Browser IndexedDB or their own Supabase project).
  */
-const MAX_HISTORY_CASES = 50;
-
-/**
- * Safely loads and parses historical entries from localStorage, sorted newest-first.
- */
-function loadStoredHistory(): HistoryEntry[] {
-  if (typeof window === 'undefined') {
-    return [];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      const list = parsed as HistoryEntry[];
-      return [...list].sort((a, b) => {
-        const timeA = new Date(a.createdAt).getTime();
-        const timeB = new Date(b.createdAt).getTime();
-        if (Number.isNaN(timeA) || Number.isNaN(timeB)) return 0;
-        return timeB - timeA;
-      });
-    }
-  } catch (err) {
-    console.error('Failed to load case history from localStorage:', err);
-  }
-
-  return [];
-}
-
-/**
- * React hook for managing both tournament and legacy case history in localStorage.
- * Ensures entries are deduplicated by ID, sorted newest-first, and capped at 50.
- */
-export function useHistory(): {
+export function useHistory(config: HistoryStorageConfig): {
   cases: HistoryEntry[];
+  storageLabel: string;
+  storageError: string | null;
   addCase: (entry: HistoryEntry) => void;
   removeCase: (id: string) => void;
   clearHistory: () => void;
+  importCases: (entries: HistoryEntry[]) => Promise<void>;
+  refreshHistory: () => Promise<void>;
   getCaseById: (id: string) => HistoryEntry | undefined;
 } {
-  const [cases, setCases] = useState<HistoryEntry[]>(loadStoredHistory);
+  const [cases, setCases] = useState<HistoryEntry[]>([]);
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  const storageLabel = isSupabaseConfigured(config) ? 'Supabase' : 'IndexedDB';
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const loaded = await listHistory(config);
+      setCases(loaded.slice(0, MAX_HISTORY_CASES));
+      setStorageError(null);
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : 'Failed to load history.');
+    }
+  }, [config.mode, config.supabaseUrl, config.supabaseAnonKey, config.supabaseTable]);
 
   useEffect(() => {
-    setCases(loadStoredHistory());
-  }, []);
+    void refreshHistory();
+  }, [refreshHistory]);
 
-  const addCase = useCallback((entry: HistoryEntry) => {
-    setCases((prev) => {
-      const filtered = prev.filter((item) => item.id !== entry.id);
-      const updated = [entry, ...filtered].slice(0, MAX_HISTORY_CASES);
+  const addCase = useCallback(
+    (entry: HistoryEntry) => {
+      setCases((prev) => {
+        const filtered = prev.filter((item) => item.id !== entry.id);
+        return [entry, ...filtered].slice(0, MAX_HISTORY_CASES);
+      });
+      void saveHistoryEntry(config, entry)
+        .then(() => setStorageError(null))
+        .catch((err: unknown) => {
+          setStorageError(err instanceof Error ? err.message : 'Failed to save case.');
+        });
+    },
+    [config.mode, config.supabaseUrl, config.supabaseAnonKey, config.supabaseTable],
+  );
 
-      try {
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
-        }
-      } catch (err) {
-        console.error('Failed to persist case history to localStorage:', err);
-      }
-
-      return updated;
-    });
-  }, []);
-
-  const removeCase = useCallback((id: string) => {
-    setCases((prev) => {
-      const updated = prev.filter((item) => item.id !== id);
-
-      try {
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
-        }
-      } catch (err) {
-        console.error('Failed to update case history in localStorage:', err);
-      }
-
-      return updated;
-    });
-  }, []);
+  const removeCase = useCallback(
+    (id: string) => {
+      setCases((prev) => prev.filter((item) => item.id !== id));
+      void deleteHistoryEntry(config, id)
+        .then(() => setStorageError(null))
+        .catch((err: unknown) => {
+          setStorageError(err instanceof Error ? err.message : 'Failed to delete case.');
+        });
+    },
+    [config.mode, config.supabaseUrl, config.supabaseAnonKey, config.supabaseTable],
+  );
 
   const clearHistory = useCallback(() => {
     setCases([]);
+    void clearHistoryEntries(config)
+      .then(() => setStorageError(null))
+      .catch((err: unknown) => {
+        setStorageError(err instanceof Error ? err.message : 'Failed to clear history.');
+      });
+  }, [config.mode, config.supabaseUrl, config.supabaseAnonKey, config.supabaseTable]);
 
-    try {
-      if (typeof window !== 'undefined') {
-        window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+  const importCases = useCallback(
+    async (entries: HistoryEntry[]) => {
+      const valid = entries.filter(
+        (e): e is HistoryEntry =>
+          typeof e === 'object' && e !== null && typeof e.id === 'string' && e.id.length > 0,
+      );
+      if (valid.length === 0) {
+        throw new Error('No valid case records found in the file.');
       }
-    } catch (err) {
-      console.error('Failed to clear case history from localStorage:', err);
-    }
-  }, []);
+      await importHistoryEntries(config, valid);
+      await refreshHistory();
+    },
+    [config.mode, config.supabaseUrl, config.supabaseAnonKey, config.supabaseTable, refreshHistory],
+  );
 
   const getCaseById = useCallback(
     (id: string): HistoryEntry | undefined => cases.find((item) => item.id === id),
@@ -109,9 +104,13 @@ export function useHistory(): {
 
   return {
     cases,
+    storageLabel,
+    storageError,
     addCase,
     removeCase,
     clearHistory,
+    importCases,
+    refreshHistory,
     getCaseById,
   };
 }

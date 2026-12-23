@@ -36,7 +36,20 @@ type ViewMode = 'IDLE' | 'TOURNAMENT' | 'LEGACY_HISTORY';
 /** Inner app component that can access ToastProvider context. */
 function AppContent() {
   const { settings, updateSettings, hasApiKey } = useSettings();
-  const { cases, addCase, removeCase, clearHistory } = useHistory();
+  const {
+    cases,
+    storageLabel,
+    storageError,
+    addCase,
+    removeCase,
+    clearHistory,
+    importCases,
+  } = useHistory({
+    mode: settings.historyStorageMode,
+    supabaseUrl: settings.supabaseUrl,
+    supabaseAnonKey: settings.supabaseAnonKey,
+    supabaseTable: settings.supabaseTable,
+  });
   const { addToast } = useToast();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -767,9 +780,12 @@ function AppContent() {
         isOpen={historyOpen}
         onClose={() => setHistoryOpen(false)}
         cases={cases}
+        storageLabel={storageLabel}
+        storageError={storageError}
         onLoadCase={handleLoadCase}
         onDeleteCase={handleDeleteCase}
         onClearHistory={clearHistory}
+        onImportCases={importCases}
       />
     </div>
   );
