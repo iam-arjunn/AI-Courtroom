@@ -1,11 +1,9 @@
 /**
- * API client for the FastAPI backend.
- * Replaces direct Gemini SDK calls with backend API calls + SSE streaming.
+ * API client for AI-Courtroom.
+ * Uses relative /api paths — backend target is configured exclusively on the server / dev proxy.
  */
 import type {
-  AppSettings,
   AskUserEvent,
-  ClarifyingAnswer,
   JudgingEvent,
   MidTrialQuestion,
   TournamentErrorEvent,
@@ -16,103 +14,19 @@ import type {
   TurnEvent,
 } from '../types/courtroom';
 
-export interface StartCaseResponse {
-  caseId: string;
-}
-
-/**
- * Start a new courtroom case.
- */
-export async function startCase(
-  prompt: string,
-  settings: AppSettings,
-): Promise<StartCaseResponse> {
-  const response = await fetch(`${settings.backendUrl}/api/case/start`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      prompt,
-      geminiApiKey: settings.apiKey,
-      tavilyApiKey: settings.tavilyApiKey,
-      model: settings.model,
-      advocateTemperature: settings.advocateTemperature,
-      judgeTemperature: settings.judgeTemperature,
-    }),
-  });
-
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: 'Failed to start case' })) as { detail?: string };
-    throw new Error(error.detail ?? `Server error: ${String(response.status)}`);
-  }
-
-  return response.json() as Promise<StartCaseResponse>;
-}
-
-/**
- * Submit clarification answers for a case.
- */
-export async function submitClarification(
-  caseId: string,
-  answers: ClarifyingAnswer[],
-  backendUrl: string,
-): Promise<void> {
-  const response = await fetch(`${backendUrl}/api/case/${caseId}/clarify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ answers }),
-  });
-
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: 'Failed to submit clarification' })) as { detail?: string };
-    throw new Error(error.detail ?? `Server error: ${String(response.status)}`);
-  }
-}
-
-/**
- * Cancel an active case.
- */
-export async function cancelCase(
-  caseId: string,
-  backendUrl: string,
-): Promise<void> {
-  await fetch(`${backendUrl}/api/case/${caseId}/cancel`, {
-    method: 'POST',
-  }).catch(() => {
-    // Ignore errors on cancel
-  });
-}
-
-/**
- * Create an SSE EventSource for a case.
- */
-export function createCaseEventSource(
-  caseId: string,
-  backendUrl: string,
-): EventSource {
-  return new EventSource(`${backendUrl}/api/case/${caseId}/stream`);
-}
-
-/**
- * Fetch available Gemini models for the supplied API key from the backend.
- */
 export async function fetchAvailableModels(
   apiKey: string,
-  backendUrl: string,
 ): Promise<Array<{ value: string; label: string }>> {
-  const response = await fetch(`${backendUrl}/api/models`, {
+  const response = await fetch('/api/models', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ geminiApiKey: apiKey }),
   });
 
   if (!response.ok) {
-    const error = await response
+    const error = (await response
       .json()
-      .catch(() => ({ detail: 'Failed to load models' })) as { detail?: string };
+      .catch(() => ({ detail: 'Failed to load models' }))) as { detail?: string };
     throw new Error(error.detail ?? 'Failed to load models');
   }
 
@@ -122,15 +36,11 @@ export async function fetchAvailableModels(
   return data.models;
 }
 
-/**
- * Test the backend connection with Gemini API.
- */
 export async function testConnection(
   apiKey: string,
   model: string,
-  backendUrl: string,
 ): Promise<boolean> {
-  const response = await fetch(`${backendUrl}/api/test-connection`, {
+  const response = await fetch('/api/test-connection', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -140,17 +50,16 @@ export async function testConnection(
   });
 
   if (!response.ok) {
-    const error = await response
+    const error = (await response
       .json()
-      .catch(() => ({ detail: 'Connection failed' })) as { detail?: string };
+      .catch(() => ({ detail: 'Connection failed' }))) as { detail?: string };
     throw new Error(error.detail ?? 'Connection failed');
   }
 
   return true;
 }
 
-
-// ─── Tournament Engine API Helpers (v3) ────────────────────────────────────────
+// ─── Tournament Engine API Helpers ───────────────────────────────────────────
 
 export interface TrialCompleteEvent extends TrialResult {
   totalTokensUsed?: number;
@@ -191,17 +100,10 @@ export interface TournamentStartPayload extends TournamentPlanPayload {
   plan?: TrialPlan;
 }
 
-function normalizeBaseUrl(backendUrl?: string): string {
-  const cleaned = (backendUrl ?? '').trim().replace(/\/+$/, '');
-  return cleaned || 'http://localhost:8000';
-}
-
 export async function planTournament(
   payload: TournamentPlanPayload,
-  backendUrl: string,
 ): Promise<TrialPlan> {
-  const base = normalizeBaseUrl(backendUrl);
-  const res = await fetch(`${base}/api/tournament/plan`, {
+  const res = await fetch('/api/tournament/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -311,12 +213,10 @@ async function readSSEStream(
 
 export async function streamTournament(
   payload: TournamentStartPayload,
-  backendUrl: string,
   callbacks: TournamentSSECallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const base = normalizeBaseUrl(backendUrl);
-  const res = await fetch(`${base}/api/tournament/stream`, {
+  const res = await fetch('/api/tournament/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -327,12 +227,10 @@ export async function streamTournament(
 
 export async function resumeTournament(
   sessionId: string,
-  backendUrl: string,
   callbacks: TournamentSSECallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const base = normalizeBaseUrl(backendUrl);
-  const res = await fetch(`${base}/api/tournament/${sessionId}/resume`, {
+  const res = await fetch(`/api/tournament/${sessionId}/resume`, {
     method: 'POST',
     signal,
   });
@@ -343,10 +241,8 @@ export async function answerTournamentQuestion(
   sessionId: string,
   questionId: string,
   answer: string,
-  backendUrl: string,
 ): Promise<{ status: string }> {
-  const base = normalizeBaseUrl(backendUrl);
-  const res = await fetch(`${base}/api/tournament/${sessionId}/answer`, {
+  const res = await fetch(`/api/tournament/${sessionId}/answer`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ questionId, answer }),
@@ -364,10 +260,8 @@ export async function answerTournamentQuestion(
 
 export async function stopTournament(
   sessionId: string,
-  backendUrl: string,
 ): Promise<{ status: string }> {
-  const base = normalizeBaseUrl(backendUrl);
-  const res = await fetch(`${base}/api/tournament/${sessionId}/stop`, {
+  const res = await fetch(`/api/tournament/${sessionId}/stop`, {
     method: 'POST',
   });
   if (!res.ok) {

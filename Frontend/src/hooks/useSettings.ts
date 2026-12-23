@@ -5,14 +5,8 @@ import {
   DEPRECATED_MODEL_MIGRATIONS,
 } from '../types/courtroom';
 
-/**
- * Storage key for persisting AppSettings in browser localStorage.
- */
 const SETTINGS_STORAGE_KEY = 'ai-courtroom-settings';
 
-/**
- * Loads and merges settings from localStorage and environment variables.
- */
 function loadStoredSettings(): AppSettings {
   const envApiKey =
     typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY
@@ -24,17 +18,11 @@ function loadStoredSettings(): AppSettings {
       ? String(import.meta.env.VITE_TAVILY_API_KEY).trim()
       : '';
 
-  const envBackendUrl =
-    typeof import.meta !== 'undefined' && import.meta.env?.VITE_BACKEND_URL
-      ? String(import.meta.env.VITE_BACKEND_URL).trim()
-      : '';
-
   if (typeof window === 'undefined') {
     return {
       ...DEFAULT_SETTINGS,
       apiKey: envApiKey || DEFAULT_SETTINGS.apiKey,
       tavilyApiKey: envTavilyKey || DEFAULT_SETTINGS.tavilyApiKey,
-      backendUrl: envBackendUrl || DEFAULT_SETTINGS.backendUrl,
     };
   }
 
@@ -43,28 +31,26 @@ function loadStoredSettings(): AppSettings {
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (typeof parsed === 'object' && parsed !== null) {
-        const partial = parsed as Partial<AppSettings>;
+        const record = parsed as Partial<AppSettings> & { backendUrl?: unknown };
+        const { backendUrl: _removed, ...rest } = record;
+        void _removed;
         const rawModel =
-          typeof partial.model === 'string' && partial.model.trim().length > 0
-            ? partial.model.trim()
+          typeof rest.model === 'string' && rest.model.trim().length > 0
+            ? rest.model.trim()
             : DEFAULT_SETTINGS.model;
         const migratedModel = DEPRECATED_MODEL_MIGRATIONS[rawModel] ?? rawModel;
         return {
           ...DEFAULT_SETTINGS,
-          ...partial,
+          ...rest,
           model: migratedModel,
           apiKey:
-            typeof partial.apiKey === 'string' && partial.apiKey.trim().length > 0
-              ? partial.apiKey.trim()
+            typeof rest.apiKey === 'string' && rest.apiKey.trim().length > 0
+              ? rest.apiKey.trim()
               : envApiKey || DEFAULT_SETTINGS.apiKey,
           tavilyApiKey:
-            typeof partial.tavilyApiKey === 'string' && partial.tavilyApiKey.trim().length > 0
-              ? partial.tavilyApiKey.trim()
+            typeof rest.tavilyApiKey === 'string' && rest.tavilyApiKey.trim().length > 0
+              ? rest.tavilyApiKey.trim()
               : envTavilyKey || DEFAULT_SETTINGS.tavilyApiKey,
-          backendUrl:
-            typeof partial.backendUrl === 'string' && partial.backendUrl.trim().length > 0
-              ? partial.backendUrl.trim()
-              : envBackendUrl || DEFAULT_SETTINGS.backendUrl,
         };
       }
     }
@@ -76,7 +62,6 @@ function loadStoredSettings(): AppSettings {
     ...DEFAULT_SETTINGS,
     apiKey: envApiKey || DEFAULT_SETTINGS.apiKey,
     tavilyApiKey: envTavilyKey || DEFAULT_SETTINGS.tavilyApiKey,
-    backendUrl: envBackendUrl || DEFAULT_SETTINGS.backendUrl,
   };
 }
 
@@ -91,8 +76,7 @@ export function useSettings(): {
   const [settings, setSettings] = useState<AppSettings>(loadStoredSettings);
 
   useEffect(() => {
-    const loaded = loadStoredSettings();
-    setSettings(loaded);
+    setSettings(loadStoredSettings());
   }, []);
 
   const updateSettings = useCallback((partial: Partial<AppSettings>) => {
@@ -101,7 +85,6 @@ export function useSettings(): {
         ...prev,
         ...partial,
       };
-
       try {
         if (typeof window !== 'undefined') {
           window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updated));
@@ -109,7 +92,6 @@ export function useSettings(): {
       } catch (err) {
         console.error('Failed to persist settings to localStorage:', err);
       }
-
       return updated;
     });
   }, []);

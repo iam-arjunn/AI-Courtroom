@@ -64,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setLoadingModels(true);
     setModelsError('');
     try {
-      const models = await fetchAvailableModels(settings.apiKey, settings.backendUrl);
+      const models = await fetchAvailableModels(settings.apiKey);
       if (models.length > 0) {
         setLiveModels(models);
         if (!models.some((m) => m.value === settings.model)) {
@@ -85,7 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setConnectionStatus('idle');
     setFeedbackMessage('');
-  }, [settings.apiKey, settings.model, settings.backendUrl]);
+  }, [settings.apiKey, settings.model]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -106,7 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConnectionStatus('testing');
     setFeedbackMessage('');
     try {
-      await testConnection(settings.apiKey, settings.model, settings.backendUrl);
+      await testConnection(settings.apiKey, settings.model);
       setConnectionStatus('success');
       setFeedbackMessage('Connection verified. Backend and Gemini API are ready.');
     } catch (err: unknown) {
@@ -151,21 +151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="p-6 space-y-6">
           {/* Credentials */}
           <section className="space-y-4">
-            <div className="label-eyebrow">Connections &amp; Credentials</div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="backend-url" className="text-xs font-medium text-zinc-300 block">
-                Backend Server URL
-              </label>
-              <input
-                id="backend-url"
-                type="text"
-                value={settings.backendUrl}
-                onChange={(e) => onUpdateSettings({ backendUrl: e.target.value })}
-                placeholder="http://localhost:8000"
-                className={`${inputClass} font-mono text-xs`}
-              />
-            </div>
+            <div className="label-eyebrow">API Credentials</div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">

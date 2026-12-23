@@ -80,7 +80,6 @@ export interface CourtCase {
 export interface AppSettings {
   apiKey: string;
   tavilyApiKey: string;
-  backendUrl: string;
   model: string;
   advocateTemperature: number;
   judgeTemperature: number;
@@ -96,7 +95,6 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: '',
   tavilyApiKey: '',
-  backendUrl: 'http://localhost:8000',
   model: 'gemini-3.5-flash-lite',
   advocateTemperature: 0.8,
   judgeTemperature: 0.2,

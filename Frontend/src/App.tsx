@@ -249,7 +249,6 @@ function AppContent() {
             extraContext: nextExtraContext,
             skipClarification,
           },
-          settings.backendUrl,
         );
 
         if (
@@ -347,7 +346,6 @@ function AppContent() {
           extraContext: activeExtraContext,
           plan,
         },
-        settings.backendUrl,
         buildSSECallbacks(),
         controller.signal,
       );
@@ -365,12 +363,7 @@ function AppContent() {
     async (questionId: string, answer: string) => {
       if (!sessionId) return;
       try {
-        await answerTournamentQuestion(
-          sessionId,
-          questionId,
-          answer,
-          settings.backendUrl,
-        );
+        await answerTournamentQuestion(sessionId, questionId, answer);
         setPendingQuestion(null);
         addToast(
           'info',
@@ -382,7 +375,7 @@ function AppContent() {
         addToast('error', 'Answer Failed', msg);
       }
     },
-    [sessionId, settings.backendUrl, addToast],
+    [sessionId, addToast],
   );
 
   /** Stop tournament cleanly and trigger interim verdict. */
@@ -394,12 +387,12 @@ function AppContent() {
     }
     setActiveStatus('Stopping after current step & preparing interim verdict...');
     try {
-      await stopTournament(sessionId, settings.backendUrl);
+      await stopTournament(sessionId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to stop tournament.';
       addToast('error', 'Stop Failed', msg);
     }
-  }, [sessionId, settings.backendUrl, addToast]);
+  }, [sessionId, addToast]);
 
   /** Resume paused tournament from next_trial. */
   const handleResume = useCallback(async () => {
@@ -417,7 +410,6 @@ function AppContent() {
     try {
       await resumeTournament(
         sessionId,
-        settings.backendUrl,
         buildSSECallbacks(),
         controller.signal,
       );
@@ -428,7 +420,7 @@ function AppContent() {
       setErrorMessage(msg);
       addToast('error', 'Resume Failed', msg);
     }
-  }, [sessionId, settings.backendUrl, buildSSECallbacks, addToast]);
+  }, [sessionId, buildSSECallbacks, addToast]);
 
   /** Inline adjust limits & re-plan without ever closing PlanPreviewModal. */
   const handleReplanWithLimits = useCallback(
