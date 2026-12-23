@@ -41,9 +41,12 @@ from tournament_orchestrator import (
 
 def _get_cors_origins() -> list[str]:
     """Read allowed CORS origins from CORS_ORIGINS env var (comma-separated)."""
-    raw = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    raw = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,https://iam-arjunn.github.io",
+    )
     origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
-    return origins or ["http://localhost:5173"]
+    return origins or ["https://iam-arjunn.github.io"]
 
 
 async def _session_cleanup_loop() -> None:

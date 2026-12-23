@@ -1,7 +1,16 @@
 /**
  * API client for AI-Courtroom.
- * Uses relative /api paths — backend target is configured exclusively on the server / dev proxy.
+ * - Local dev: uses relative /api paths forwarded by the Vite proxy.
+ * - Production (GitHub Pages): targets the deployed Render backend.
  */
+const PROD_API_ORIGIN = (
+  import.meta.env.VITE_API_ORIGIN?.trim() || 'https://ai-courtroom-api.onrender.com'
+).replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string): string {
+  return import.meta.env.DEV ? path : `${PROD_API_ORIGIN}${path}`;
+}
+
 import type {
   AskUserEvent,
   JudgingEvent,
@@ -17,7 +26,7 @@ import type {
 export async function fetchAvailableModels(
   apiKey: string,
 ): Promise<Array<{ value: string; label: string }>> {
-  const response = await fetch('/api/models', {
+  const response = await fetch(resolveApiUrl('/api/models'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ geminiApiKey: apiKey }),
@@ -40,7 +49,7 @@ export async function testConnection(
   apiKey: string,
   model: string,
 ): Promise<boolean> {
-  const response = await fetch('/api/test-connection', {
+  const response = await fetch(resolveApiUrl('/api/test-connection'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -103,7 +112,7 @@ export interface TournamentStartPayload extends TournamentPlanPayload {
 export async function planTournament(
   payload: TournamentPlanPayload,
 ): Promise<TrialPlan> {
-  const res = await fetch('/api/tournament/plan', {
+  const res = await fetch(resolveApiUrl('/api/tournament/plan'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -216,7 +225,7 @@ export async function streamTournament(
   callbacks: TournamentSSECallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch('/api/tournament/stream', {
+  const res = await fetch(resolveApiUrl('/api/tournament/stream'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -230,7 +239,7 @@ export async function resumeTournament(
   callbacks: TournamentSSECallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`/api/tournament/${sessionId}/resume`, {
+  const res = await fetch(resolveApiUrl(`/api/tournament/${sessionId}/resume`), {
     method: 'POST',
     signal,
   });
@@ -242,7 +251,7 @@ export async function answerTournamentQuestion(
   questionId: string,
   answer: string,
 ): Promise<{ status: string }> {
-  const res = await fetch(`/api/tournament/${sessionId}/answer`, {
+  const res = await fetch(resolveApiUrl(`/api/tournament/${sessionId}/answer`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ questionId, answer }),
@@ -261,7 +270,7 @@ export async function answerTournamentQuestion(
 export async function stopTournament(
   sessionId: string,
 ): Promise<{ status: string }> {
-  const res = await fetch(`/api/tournament/${sessionId}/stop`, {
+  const res = await fetch(resolveApiUrl(`/api/tournament/${sessionId}/stop`), {
     method: 'POST',
   });
   if (!res.ok) {

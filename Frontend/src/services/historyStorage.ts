@@ -6,6 +6,7 @@
  * - 'supabase': user's own Supabase project (URL + Anon Key + table name),
  *   with optional one-click table setup via /api/storage/supabase/setup using a one-time PAT.
  */
+import { resolveApiUrl } from './api';
 import {
   isTournamentHistoryRecord,
   type HistoryEntry,
@@ -81,7 +82,7 @@ export async function setupSupabaseTable(params: {
   accessToken: string;
   tableName: string;
 }): Promise<{ status: string; projectRef: string; tableName: string; message: string }> {
-  const res = await fetch('/api/storage/supabase/setup', {
+  const res = await fetch(resolveApiUrl('/api/storage/supabase/setup'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

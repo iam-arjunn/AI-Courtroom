@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react';
 
 const backendTarget = process.env.BACKEND_URL || 'http://127.0.0.1:8000';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/AI-Courtroom/' : '/',
   plugins: [react()],
   server: {
     proxy: {
@@ -13,4 +14,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
