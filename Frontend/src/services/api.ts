@@ -8,6 +8,7 @@ import type {
   ClarifyingAnswer,
   JudgingEvent,
   MidTrialQuestion,
+  TournamentErrorEvent,
   TournamentVerdict,
   TrialPlan,
   TrialResult,
@@ -151,6 +152,10 @@ export async function testConnection(
 
 // ─── Tournament Engine API Helpers (v3) ────────────────────────────────────────
 
+export interface TrialCompleteEvent extends TrialResult {
+  totalTokensUsed?: number;
+}
+
 export interface TournamentSSECallbacks {
   onInvalidCase?: (message: string) => void;
   onTrialStart?: (data: TrialStartEvent) => void;
@@ -158,10 +163,10 @@ export interface TournamentSSECallbacks {
   onQuestionAnswered?: (data: MidTrialQuestion) => void;
   onTurn?: (data: TurnEvent) => void;
   onJudging?: (data: JudgingEvent) => void;
-  onTrialComplete?: (data: TrialResult) => void;
+  onTrialComplete?: (data: TrialCompleteEvent) => void;
   onPausedVerdict?: (data: TournamentVerdict) => void;
   onComplete?: (data: TournamentVerdict) => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, meta?: TournamentErrorEvent) => void;
 }
 
 export interface TournamentPlanPayload {
@@ -181,6 +186,8 @@ export interface TournamentStartPayload extends TournamentPlanPayload {
   judgeTemperature: number;
   allowMidTrialQuestions: boolean;
   maxQuestionsPerTrial: number;
+  enableJuryPanel: boolean;
+  enableFactCheck: boolean;
   plan?: TrialPlan;
 }
 
@@ -253,7 +260,7 @@ function parseSSEChunk(rawBlock: string, callbacks: TournamentSSECallbacks): voi
       callbacks.onJudging?.(parsed as JudgingEvent);
       break;
     case 'trial_complete':
-      callbacks.onTrialComplete?.(parsed as TrialResult);
+      callbacks.onTrialComplete?.(parsed as TrialCompleteEvent);
       break;
     case 'paused_verdict':
       callbacks.onPausedVerdict?.(parsed as TournamentVerdict);
@@ -262,8 +269,8 @@ function parseSSEChunk(rawBlock: string, callbacks: TournamentSSECallbacks): voi
       callbacks.onComplete?.(parsed as TournamentVerdict);
       break;
     case 'error': {
-      const msg = (parsed as { message?: string }).message;
-      callbacks.onError?.(msg ?? 'Unknown tournament error.');
+      const errEvt = parsed as TournamentErrorEvent;
+      callbacks.onError?.(errEvt.message ?? 'Unknown tournament error.', errEvt);
       break;
     }
   }

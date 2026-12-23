@@ -5,7 +5,7 @@
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: #334155 transparent;
+    scrollbar-color: #27272a transparent;
   }
 
   *::-webkit-scrollbar {
@@ -18,8 +18,14 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: #334155;
+    background-color: #27272a;
     border-radius: 3px;
+  }
+
+  body {
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-color: #09090b;
+    color: #f4f4f5;
   }
 
   textarea {
@@ -29,31 +35,45 @@
 
 @layer components {
   .glass-panel {
-    @apply bg-slate-800/60 backdrop-blur-sm border border-slate-700/50 rounded-xl;
+    @apply bg-[#111113] border border-zinc-800/90 rounded-xl;
   }
 
   .glass-panel-darker {
-    @apply bg-slate-900/80 backdrop-blur-sm border border-slate-700/40 rounded-xl;
+    @apply bg-[#0c0c0e] border border-zinc-800/80 rounded-lg;
   }
 
   .btn-primary {
-    @apply px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg
-           transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
-           focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-slate-900;
+    @apply px-4 py-2 bg-zinc-100 hover:bg-white text-zinc-950 font-medium text-sm rounded-lg
+           transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-zinc-400 focus:ring-offset-2 focus:ring-offset-[#09090b];
+  }
+
+  .btn-secondary {
+    @apply px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 font-medium text-sm rounded-lg
+           border border-zinc-800 hover:border-zinc-700 transition-colors duration-150
+           disabled:opacity-40 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-zinc-500;
   }
 
   .btn-ghost {
-    @apply px-4 py-2 text-slate-300 hover:text-white hover:bg-slate-700/50 rounded-lg
-           transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-slate-500;
+    @apply px-3 py-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 rounded-lg text-sm
+           transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-zinc-600;
   }
 
   .btn-danger {
-    @apply px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-medium rounded-lg
-           transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-rose-500
-           focus:ring-offset-2 focus:ring-offset-slate-900;
+    @apply px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30
+           font-medium text-sm rounded-lg transition-colors duration-150
+           focus:outline-none focus:ring-2 focus:ring-rose-500/50;
+  }
+
+  .label-eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
-
 
 @media print {
   @page {

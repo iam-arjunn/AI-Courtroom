@@ -1,13 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import {
-  X,
-  Trash2,
-  Gavel,
-  Clock,
-  ChevronRight,
-  AlertOctagon,
-  Scale,
-} from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Trash2, Clock, ChevronRight, AlertOctagon, Search } from 'lucide-react';
 import {
   isTournamentHistoryRecord,
   type HistoryEntry,
@@ -26,13 +18,9 @@ export interface HistorySidebarProps {
 function formatRelativeTimestamp(isoDate: string): string {
   try {
     const date = new Date(isoDate);
-    if (isNaN(date.getTime())) {
-      return 'Unknown date';
-    }
-
+    if (isNaN(date.getTime())) return 'Unknown date';
     const now = new Date();
     const diffSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
     if (diffSeconds < 60) return 'Just now';
     const diffMinutes = Math.floor(diffSeconds / 60);
     if (diffMinutes < 60) return `${diffMinutes}m ago`;
@@ -41,7 +29,6 @@ function formatRelativeTimestamp(isoDate: string): string {
     const diffDays = Math.floor(diffHours / 24);
     if (diffDays === 1) return 'Yesterday';
     if (diffDays < 7) return `${diffDays}d ago`;
-
     return date.toLocaleDateString(undefined, {
       month: 'short',
       day: 'numeric',
@@ -52,52 +39,27 @@ function formatRelativeTimestamp(isoDate: string): string {
   }
 }
 
-function getVerdictBadgeInfo(outcome: VerdictOutcome): {
-  label: string;
-  badgeClass: string;
-} {
+function getVerdictLabel(outcome: VerdictOutcome): string {
   switch (outcome) {
     case 'APPROVED':
-      return {
-        label: 'Approved',
-        badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-      };
+      return 'Approved';
     case 'OPTION_A_WINS':
-      return {
-        label: 'Option A',
-        badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-      };
+      return 'Option A';
     case 'OPTION_B_WINS':
-      return {
-        label: 'Option B',
-        badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-      };
+      return 'Option B';
     case 'CONDITIONAL':
-      return {
-        label: 'Conditional',
-        badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-      };
+      return 'Conditional';
     case 'TIE_HYBRID':
-      return {
-        label: 'Tie / Hybrid',
-        badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-      };
+      return 'Hybrid';
     case 'REJECTED':
-      return {
-        label: 'Rejected',
-        badgeClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-      };
+      return 'Rejected';
     default:
-      return {
-        label: outcome,
-        badgeClass: 'bg-slate-700/40 text-slate-300 border-slate-600/40',
-      };
+      return outcome;
   }
 }
 
 /**
- * Slide-over drawer displaying past courtroom deliberations.
- * Allows re-inspecting prior rulings, removing specific entries, or clearing records.
+ * Refined monochrome Case Archive drawer.
  */
 export const HistorySidebar: React.FC<HistorySidebarProps> = ({
   isOpen,
@@ -107,31 +69,48 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
   onDeleteCase,
   onClearHistory,
 }) => {
-  const [confirmingClear, setConfirmingClear] = useState<boolean>(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'FINAL' | 'INTERIM'>('ALL');
 
-  // Auto-reset clear confirmation state after 3 seconds of inactivity
+  const filteredCases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return cases.filter((entry) => {
+      if (isTournamentHistoryRecord(entry)) {
+        if (statusFilter === 'FINAL' && entry.verdict.isPartial) return false;
+        if (statusFilter === 'INTERIM' && !entry.verdict.isPartial) return false;
+        if (!q) return true;
+        return (
+          entry.userPrompt.toLowerCase().includes(q) ||
+          entry.verdict.championCandidate.toLowerCase().includes(q) ||
+          entry.verdict.executiveSummary.toLowerCase().includes(q)
+        );
+      }
+      if (statusFilter === 'INTERIM') return false;
+      if (!q) return true;
+      return (
+        entry.framing.caseTitle.toLowerCase().includes(q) ||
+        entry.userPrompt.toLowerCase().includes(q) ||
+        entry.verdict.winningLabel.toLowerCase().includes(q)
+      );
+    });
+  }, [cases, searchQuery, statusFilter]);
+
   useEffect(() => {
     if (!confirmingClear) return;
-    const timer = window.setTimeout(() => {
-      setConfirmingClear(false);
-    }, 3000);
+    const timer = window.setTimeout(() => setConfirmingClear(false), 3000);
     return () => window.clearTimeout(timer);
   }, [confirmingClear]);
 
-  // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+      if (e.key === 'Escape' && isOpen) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) {
-    return null;
-  }
+  if (!isOpen) return null;
 
   const handleClearClick = () => {
     if (confirmingClear) {
@@ -149,93 +128,109 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
       aria-labelledby="history-sidebar-title"
       className="fixed inset-0 z-50 overflow-hidden"
     >
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity duration-300 animate-fade-in"
+        className="fixed inset-0 bg-black/70 backdrop-blur-[2px] animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-6 sm:pl-10">
-        <aside className="w-screen max-w-md bg-slate-900/95 backdrop-blur-md border-l border-slate-800 shadow-2xl flex flex-col animate-slide-in-right">
+      <div className="fixed inset-y-0 right-0 max-w-full flex pl-8">
+        <aside className="w-screen max-w-md bg-[#0e0e10] border-l border-zinc-800 shadow-2xl flex flex-col animate-slide-in-right">
           {/* Header */}
-          <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                <Scale className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2
-                    id="history-sidebar-title"
-                    className="text-base font-bold text-white tracking-tight"
-                  >
-                    Case History
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    {cases.length}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400">Past deliberations & verdicts</p>
-              </div>
+          <div className="px-5 h-14 border-b border-zinc-800 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <h2
+                id="history-sidebar-title"
+                className="text-sm font-semibold tracking-tight text-zinc-100"
+              >
+                Case Archive
+              </h2>
+              <span className="font-mono text-[11px] text-zinc-500 tabular">
+                {cases.length}
+              </span>
             </div>
-
             <button
               type="button"
               onClick={onClose}
               aria-label="Close case history"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" aria-hidden="true" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Controls Bar */}
+          {/* Search & Filter */}
           {cases.length > 0 && (
-            <div className="px-5 py-2.5 bg-slate-950/40 border-b border-slate-800/80 flex items-center justify-between">
-              <span className="text-xs text-slate-400">
-                Stored in browser storage
-              </span>
-              <button
-                type="button"
-                onClick={handleClearClick}
-                className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium flex items-center gap-1.5 cursor-pointer ${
-                  confirmingClear
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse'
-                    : 'text-slate-400 hover:text-rose-400 hover:bg-slate-800/60'
-                }`}
-              >
-                {confirmingClear ? (
-                  <>
-                    <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Confirm Clear All?</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Clear All</span>
-                  </>
-                )}
-              </button>
+            <div className="px-5 py-3 border-b border-zinc-800/80 space-y-2.5 bg-[#0b0b0d]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search cases or decisions..."
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+                  {(['ALL', 'FINAL', 'INTERIM'] as const).map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setStatusFilter(filter)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        statusFilter === filter
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {filter === 'ALL' ? 'All' : filter === 'FINAL' ? 'Final' : 'Interim'}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleClearClick}
+                  className={`text-[11px] px-2 py-1 rounded transition-colors font-medium inline-flex items-center gap-1 cursor-pointer ${
+                    confirmingClear
+                      ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                      : 'text-zinc-500 hover:text-rose-400'
+                  }`}
+                >
+                  {confirmingClear ? (
+                    <>
+                      <AlertOctagon className="w-3 h-3" />
+                      <span>Confirm clear</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3 h-3" />
+                      <span>Clear</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Case List or Empty State */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {/* Hairline-divided Docket Rows */}
+          <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
             {cases.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full py-16 px-6 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-slate-800/60 border border-slate-700/50 flex items-center justify-center mb-4 text-slate-500 shadow-inner">
-                  <Gavel className="w-8 h-8" aria-hidden="true" />
-                </div>
-                <h3 className="text-sm font-semibold text-slate-200 mb-1">
-                  No cases yet
-                </h3>
-                <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-                  Convene your first court session! Once a debate completes, the full case dossier will be archived here.
+              <div className="flex flex-col items-center justify-center h-full py-16 px-8 text-center">
+                <p className="text-sm font-medium text-zinc-300">No archived cases</p>
+                <p className="text-xs text-zinc-500 mt-1 max-w-xs leading-relaxed">
+                  Completed and paused tournaments are saved automatically in your browser.
                 </p>
               </div>
+            ) : filteredCases.length === 0 ? (
+              <div className="py-12 px-6 text-center text-xs text-zinc-500">
+                No matching cases found.
+              </div>
             ) : (
-              cases.map((entry) => {
+              filteredCases.map((entry) => {
                 if (isTournamentHistoryRecord(entry)) {
                   const isPartial = entry.verdict.isPartial;
                   return (
@@ -254,21 +249,25 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                           onClose();
                         }
                       }}
-                      className="p-4 rounded-xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/40 hover:border-slate-600/70 transition-all duration-200 cursor-pointer group flex flex-col gap-2.5 relative shadow-sm"
+                      className="px-5 py-4 hover:bg-zinc-900/70 transition-colors cursor-pointer group space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
-                            TOURNAMENT
-                          </span>
+                        <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider">
                           <span
-                            className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border ${
-                              isPartial
-                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            className={`inline-flex items-center gap-1.5 ${
+                              isPartial ? 'text-amber-400' : 'text-emerald-400'
                             }`}
                           >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isPartial ? 'bg-amber-400' : 'bg-emerald-500'
+                              }`}
+                            />
                             {isPartial ? 'Interim' : 'Final'}
+                          </span>
+                          <span className="text-zinc-700">·</span>
+                          <span className="font-mono text-zinc-500 tabular">
+                            {entry.verdict.completedTrials}/{entry.verdict.totalTrials} trials
                           </span>
                         </div>
 
@@ -278,36 +277,26 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             e.stopPropagation();
                             onDeleteCase(entry.id);
                           }}
-                          aria-label={`Delete tournament: ${entry.userPrompt}`}
-                          className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors focus:outline-none focus:ring-1 focus:ring-rose-500"
+                          aria-label={`Delete case: ${entry.userPrompt}`}
+                          className="p-1 rounded text-zinc-600 hover:text-rose-400 transition-colors cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
-                      <h4 className="text-sm font-semibold text-slate-100 group-hover:text-indigo-200 transition-colors line-clamp-2 leading-snug">
+                      <h4 className="text-sm font-medium text-zinc-100 line-clamp-2 leading-snug">
                         {entry.userPrompt}
                       </h4>
 
-                      <p className="text-xs text-slate-400 line-clamp-1">
-                        Winner:{' '}
-                        <span className="text-slate-300 font-medium">
-                          {entry.verdict.championCandidate}
+                      <div className="flex items-center justify-between text-xs text-zinc-500">
+                        <span className="truncate pr-2">
+                          Winner:{' '}
+                          <span className="text-zinc-300">{entry.verdict.championCandidate}</span>
                         </span>
-                        <span className="text-slate-500">
-                          {' '}
-                          • {entry.verdict.completedTrials}/{entry.verdict.totalTrials} trials
-                        </span>
-                      </p>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-700/40 text-[11px] text-slate-400">
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-1 shrink-0 font-mono text-[10px]">
+                          <Clock className="w-3 h-3" />
                           {formatRelativeTimestamp(entry.createdAt)}
-                        </span>
-                        <span className="flex items-center gap-1 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium">
-                          Load Case
-                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-300" />
                         </span>
                       </div>
                     </div>
@@ -315,9 +304,6 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                 }
 
                 const courtCase = entry;
-                const isSingleIdea = courtCase.framing.caseMode === 'SINGLE_IDEA';
-                const verdictBadge = getVerdictBadgeInfo(courtCase.verdict.verdictOutcome);
-
                 return (
                   <div
                     key={courtCase.id}
@@ -334,31 +320,12 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                         onClose();
                       }
                     }}
-                    className="p-4 rounded-xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/40 hover:border-slate-600/70 transition-all duration-200 cursor-pointer group flex flex-col gap-2.5 relative shadow-sm"
+                    className="px-5 py-4 hover:bg-zinc-900/70 transition-colors cursor-pointer group space-y-2"
                   >
-                    {/* Top Row: Mode badge, Verdict badge, and Delete */}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {/* Mode badge: 'IDEA' (amber) or 'SHOWDOWN' (indigo) */}
-                        <span
-                          className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border ${
-                            isSingleIdea
-                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                              : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
-                          }`}
-                        >
-                          {isSingleIdea ? 'IDEA' : 'SHOWDOWN'}
-                        </span>
-
-                        {/* Verdict outcome badge */}
-                        <span
-                          className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border ${verdictBadge.badgeClass}`}
-                        >
-                          {verdictBadge.label}
-                        </span>
-                      </div>
-
-                      {/* Delete button */}
+                      <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+                        Legacy · {getVerdictLabel(courtCase.verdict.verdictOutcome)}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -366,35 +333,22 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                           onDeleteCase(courtCase.id);
                         }}
                         aria-label={`Delete case: ${courtCase.framing.caseTitle}`}
-                        className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors focus:outline-none focus:ring-1 focus:ring-rose-500"
+                        className="p-1 rounded text-zinc-600 hover:text-rose-400 transition-colors cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-
-                    {/* Case Title */}
-                    <h4 className="text-sm font-semibold text-slate-100 group-hover:text-indigo-200 transition-colors line-clamp-2 leading-snug">
+                    <h4 className="text-sm font-medium text-zinc-100 line-clamp-2 leading-snug">
                       {courtCase.framing.caseTitle || courtCase.userPrompt}
                     </h4>
-
-                    {/* Winning Label Preview */}
-                    <p className="text-xs text-slate-400 line-clamp-1">
-                      Ruling:{' '}
-                      <span className="text-slate-300 font-medium">
-                        {courtCase.verdict.winningLabel}
+                    <div className="flex items-center justify-between text-xs text-zinc-500">
+                      <span className="truncate pr-2">
+                        Ruling:{' '}
+                        <span className="text-zinc-300">{courtCase.verdict.winningLabel}</span>
                       </span>
-                    </p>
-
-                    {/* Bottom Row: Timestamp and Navigation Chevron */}
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-700/40 text-[11px] text-slate-400">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 shrink-0 font-mono text-[10px]">
                         {formatRelativeTimestamp(courtCase.createdAt)}
-                      </span>
-
-                      <span className="flex items-center gap-1 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium">
-                        Load Case
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-300" />
                       </span>
                     </div>
                   </div>

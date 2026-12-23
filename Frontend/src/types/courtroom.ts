@@ -89,6 +89,8 @@ export interface AppSettings {
   tokenLimit: number;
   allowMidTrialQuestions: boolean;
   maxQuestionsPerTrial: number;
+  enableJuryPanel: boolean;
+  enableFactCheck: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -103,6 +105,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tokenLimit: 16000,
   allowMidTrialQuestions: true,
   maxQuestionsPerTrial: 1,
+  enableJuryPanel: true,
+  enableFactCheck: true,
 };
 
 export const AVAILABLE_MODELS = [
@@ -143,12 +147,29 @@ export interface SourceItem {
   url: string;
 }
 
+export interface FactCheckResult {
+  status: 'VERIFIED' | 'PARTIAL' | 'UNVERIFIED';
+  note: string;
+  flaggedClaims: string[];
+}
+
+export interface JudgeVote {
+  judgeRole: string;
+  scoreCounsel1: number;
+  scoreCounsel2: number;
+  winnerSeat: 'c1' | 'c2';
+  winnerCandidate: string;
+  rationale: string;
+  keyPoint: string;
+}
+
 export interface TranscriptEntry {
   speaker: string;
   seat: 'c1' | 'c2';
   candidate: string;
   turn: number;
   argument: string;
+  verification?: FactCheckResult | null;
 }
 
 export interface MidTrialQuestion {
@@ -192,6 +213,10 @@ export interface TrialResult {
   keyPoints: string[];
   judgeReasoning: string;
   summaryForNextTrial: string;
+  voteTally?: string;
+  unanimous?: boolean;
+  juryVotes?: JudgeVote[];
+  tokensUsed?: number;
   sources: SourceItem[];
   transcript: TranscriptEntry[];
 }
@@ -207,6 +232,8 @@ export interface TournamentVerdict {
   executiveSummary: string;
   decisiveFactors: string[];
   conditionsOrNextSteps: string[];
+  tokensUsed?: number;
+  estimatedTokens?: number;
   trials: TrialResult[];
   qaNotes: MidTrialQuestion[];
 }
@@ -228,6 +255,7 @@ export interface TrialStartEvent {
   c1Candidate: string;
   c2Candidate: string;
   turnsPerTrial: number;
+  tokensUsed?: number;
   message: string;
 }
 
@@ -240,12 +268,22 @@ export interface TurnEvent {
   candidate: string;
   turn: number;
   argument: string;
+  verification?: FactCheckResult | null;
+  tokensUsed?: number;
 }
 
 export interface JudgingEvent {
   trialNumber: number;
   totalTrials: number;
+  tokensUsed?: number;
   message: string;
+}
+
+export interface TournamentErrorEvent {
+  sessionId?: string;
+  message: string;
+  canRetry?: boolean;
+  completedTrials?: number;
 }
 
 export interface AskUserEvent {

@@ -68,6 +68,8 @@ function AppContent() {
   const [qaNotes, setQaNotes] = useState<MidTrialQuestion[]>([]);
   const [verdict, setVerdict] = useState<TournamentVerdict | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tokensUsed, setTokensUsed] = useState(0);
+  const [canRetry, setCanRetry] = useState(false);
 
   // Legacy history viewer
   const [loadedLegacyCase, setLoadedLegacyCase] = useState<CourtCase | null>(null);
@@ -90,6 +92,8 @@ function AppContent() {
         counsel2Name: data.counsel2Name,
       });
       setLiveTurns([]);
+      setCanRetry(false);
+      if (typeof data.tokensUsed === 'number') setTokensUsed(data.tokensUsed);
       setActiveStatus(data.message);
     },
     onAskUser: (data) => {
@@ -116,11 +120,13 @@ function AppContent() {
     },
     onTurn: (data) => {
       setLiveTurns((prev) => [...prev, data]);
+      if (typeof data.tokensUsed === 'number') setTokensUsed(data.tokensUsed);
       setActiveStatus(
         `Trial ${data.trialNumber} of ${data.totalTrials} — ${data.speaker} (Turn ${data.turn}/${data.turnsPerTrial})`,
       );
     },
     onJudging: (data) => {
+      if (typeof data.tokensUsed === 'number') setTokensUsed(data.tokensUsed);
       setActiveStatus(data.message);
     },
     onTrialComplete: (trial) => {
@@ -128,6 +134,7 @@ function AppContent() {
         if (prev.some((t) => t.trialNumber === trial.trialNumber)) return prev;
         return [...prev, trial];
       });
+      if (typeof trial.totalTokensUsed === 'number') setTokensUsed(trial.totalTokensUsed);
       setLiveTurns([]);
       setActiveStatus(
         `Trial ${trial.trialNumber} complete — Winner: ${trial.winnerCandidate}`,
@@ -136,10 +143,12 @@ function AppContent() {
     onPausedVerdict: (data) => {
       setIsRunning(false);
       setPendingQuestion(null);
+      setCanRetry(false);
       setSessionId(data.sessionId);
       setVerdict(data);
       setTrials(data.trials);
       setQaNotes(data.qaNotes);
+      if (typeof data.tokensUsed === 'number') setTokensUsed(data.tokensUsed);
       setActiveStatus(
         `Paused after ${data.completedTrials} of ${data.totalTrials} trials — Interim verdict ready.`,
       );
@@ -155,10 +164,12 @@ function AppContent() {
     onComplete: (data) => {
       setIsRunning(false);
       setPendingQuestion(null);
+      setCanRetry(false);
       setSessionId(data.sessionId);
       setVerdict(data);
       setTrials(data.trials);
       setQaNotes(data.qaNotes);
+      if (typeof data.tokensUsed === 'number') setTokensUsed(data.tokensUsed);
       setActiveStatus(`Tournament complete — Champion: ${data.championCandidate}`);
       addCase({
         id: data.sessionId,
@@ -169,11 +180,17 @@ function AppContent() {
       });
       addToast('success', 'Verdict Delivered', `Champion: ${data.championCandidate}`);
     },
-    onError: (msg) => {
+    onError: (msg, meta) => {
       setIsRunning(false);
       setPendingQuestion(null);
+      if (meta?.sessionId) setSessionId(meta.sessionId);
+      setCanRetry(Boolean(meta?.canRetry && (meta?.sessionId ?? null)));
       setErrorMessage(msg);
-      setActiveStatus('Tournament interrupted by error.');
+      setActiveStatus(
+        meta?.canRetry
+          ? 'Transient error — click Retry Failed Trial to continue without losing progress.'
+          : 'Tournament interrupted by error.',
+      );
       addToast('error', 'Tournament Error', msg);
     },
   }), [addCase, addToast]);
@@ -301,6 +318,8 @@ function AppContent() {
     setLiveTurns([]);
     setQaNotes([]);
     setPendingQuestion(null);
+    setTokensUsed(0);
+    setCanRetry(false);
     setActiveTrialNumber(1);
     setActiveMatchup(null);
     setActiveStatus('Convening King-of-the-Hill tournament...');
@@ -323,6 +342,8 @@ function AppContent() {
           tokenLimit: settings.tokenLimit,
           allowMidTrialQuestions: settings.allowMidTrialQuestions,
           maxQuestionsPerTrial: settings.maxQuestionsPerTrial,
+          enableJuryPanel: settings.enableJuryPanel,
+          enableFactCheck: settings.enableFactCheck,
           extraContext: activeExtraContext,
           plan,
         },
@@ -385,6 +406,7 @@ function AppContent() {
     if (!sessionId) return;
     setIsRunning(true);
     setVerdict(null);
+    setCanRetry(false);
     setErrorMessage(null);
     setActiveStatus('Resuming remaining tournament trials...');
 
@@ -455,6 +477,8 @@ function AppContent() {
     setQaNotes([]);
     setVerdict(null);
     setErrorMessage(null);
+    setTokensUsed(0);
+    setCanRetry(false);
     setLoadedLegacyCase(null);
     setActiveStatus('');
   }, []);
@@ -476,6 +500,8 @@ function AppContent() {
         setVerdict(entry.verdict);
         setTrials(entry.verdict.trials);
         setQaNotes(entry.verdict.qaNotes);
+        setTokensUsed(entry.verdict.tokensUsed ?? 0);
+        setCanRetry(false);
         setLiveTurns([]);
         setActiveTrialNumber(null);
         setActiveMatchup(null);
@@ -513,7 +539,7 @@ function AppContent() {
   );
 
   return (
-    <div className="min-h-screen bg-surface-950 flex flex-col print:bg-white">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col print:bg-white">
       <div className="print:hidden">
         <TopBar
           onOpenSettings={() => {
@@ -525,24 +551,24 @@ function AppContent() {
         />
       </div>
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8 print:max-w-full print:px-0 print:py-0 print:space-y-4">
-        {/* Clean Hero / Input Area */}
+      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-10 space-y-6 print:max-w-full print:px-0 print:py-0 print:space-y-4">
+      {/* Clean Hero / Input Area */}
         {viewMode === 'IDLE' && (
-          <section className="animate-fade-in print:hidden">
-            <div className="text-center mb-6">
-              <h1 className="text-3xl sm:text-4xl font-bold text-white mb-3 tracking-tight">
-                Present Your Case
+          <section className="animate-fade-in pt-8 sm:pt-14 print:hidden">
+            <div className="text-center max-w-2xl mx-auto mb-8">
+              <div className="label-eyebrow mb-3">Adversarial Decision Intelligence</div>
+              <h1 className="text-3xl sm:text-[40px] font-semibold text-zinc-50 tracking-[-0.025em] leading-[1.12] mb-3.5">
+                Put every important decision on trial.
               </h1>
-              <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto">
-                Enter any decision, dilemma, or comparison. Our Trial Strategist
-                plans a King-of-the-Hill tournament where counsels research live
-                sources, ask you clarifying context mid-trial, and debate before
-                the Chief Judge.
+              <p className="text-zinc-400 text-[15px] leading-relaxed">
+                Dedicated counsels argue competing options using live web sources, verify claims
+                against retrieved evidence, and present a structured ruling from a three-judge panel.
               </p>
             </div>
             <PromptInput
               onSubmit={(p) => void runPlan(p)}
               onCancel={() => void handleStop()}
+              onReopenPlan={plan && !planModalOpen ? () => setPlanModalOpen(true) : undefined}
               isRunning={isRunning}
               isPlanning={isPlanning}
               disabled={false}
@@ -550,14 +576,14 @@ function AppContent() {
 
             {/* Pre-Plan Scope Clarification Card (e.g., Country / Market) */}
             {prePlanQuestions.length > 0 && !isPlanning && (
-              <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 sm:p-6 shadow-xl space-y-4 animate-fade-in">
+              <div className="mt-6 max-w-3xl mx-auto rounded-xl border border-amber-500/30 bg-[#14120d] p-5 sm:p-6 space-y-4 animate-fade-in">
                 <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                    Before Selecting Candidates
+                  <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-amber-400">
+                    Scope Clarification Required
                   </div>
-                  <p className="mt-1 text-sm text-slate-200">
+                  <p className="mt-1.5 text-sm text-zinc-300">
                     {prePlanRationale ||
-                      'Please share a quick detail so the Trial Strategist picks relevant candidates for your exact situation.'}
+                      'Provide a quick detail below so the strategist selects relevant candidates for your exact context.'}
                   </p>
                 </div>
 
@@ -566,37 +592,42 @@ function AppContent() {
                     e.preventDefault();
                     handleSubmitPrePlanAnswers();
                   }}
-                  className="space-y-3"
+                  className="space-y-3.5"
                 >
                   {prePlanQuestions.map((q, idx) => (
                     <div key={q.id} className="space-y-1">
                       <label
                         htmlFor={`preplan-${q.id}`}
-                        className="text-sm font-medium text-white block"
+                        className="text-sm font-medium text-zinc-100 block"
                       >
-                        {idx + 1}. {q.question}
+                        <span className="font-mono text-xs text-zinc-500 mr-2">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        {q.question}
                       </label>
                       {q.purpose && (
-                        <p className="text-xs text-slate-400">{q.purpose}</p>
+                        <p className="text-xs text-zinc-500 pl-6">{q.purpose}</p>
                       )}
-                      <input
-                        id={`preplan-${q.id}`}
-                        type="text"
-                        autoFocus={idx === 0}
-                        value={prePlanAnswers[q.id] ?? ''}
-                        onChange={(e) =>
-                          setPrePlanAnswers((prev) => ({
-                            ...prev,
-                            [q.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Type your answer..."
-                        className="w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-                      />
+                      <div className="pl-6 pt-0.5">
+                        <input
+                          id={`preplan-${q.id}`}
+                          type="text"
+                          autoFocus={idx === 0}
+                          value={prePlanAnswers[q.id] ?? ''}
+                          onChange={(e) =>
+                            setPrePlanAnswers((prev) => ({
+                              ...prev,
+                              [q.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Enter your answer..."
+                          className="w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3.5 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
                     </div>
                   ))}
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-800/80">
                     <button
                       type="button"
                       onClick={() =>
@@ -605,13 +636,13 @@ function AppContent() {
                           skipClarification: true,
                         })
                       }
-                      className="text-xs text-slate-300 hover:text-white underline underline-offset-2 cursor-pointer"
+                      className="btn-ghost text-xs cursor-pointer"
                     >
-                      Skip &amp; plan anyway
+                      Skip and proceed
                     </button>
                     <button
                       type="submit"
-                      className="rounded-xl bg-amber-500 hover:bg-amber-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors cursor-pointer"
+                      className="btn-primary cursor-pointer"
                     >
                       Continue to Plan
                     </button>
@@ -624,24 +655,23 @@ function AppContent() {
 
         {/* Validation / Error Banner */}
         {errorMessage && (
-          <div className="glass-panel border-rose-500/30 border-l-4 border-l-rose-500 p-4 animate-fade-in print:hidden">
-            <div className="flex items-start gap-3">
-              <div className="w-2 h-2 rounded-full bg-rose-500 mt-2 shrink-0" />
-              <div className="flex-1">
-                <p className="text-rose-300 font-medium text-sm">
-                  Court Clerk Notice
+          <div className="max-w-3xl mx-auto rounded-lg border border-rose-500/30 bg-rose-500/5 px-4 py-3.5 animate-fade-in print:hidden">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-rose-300 font-medium text-xs uppercase tracking-wider">
+                  Notice
                 </p>
-                <p className="text-slate-200 text-sm mt-1">{errorMessage}</p>
-                {viewMode !== 'IDLE' && (
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="mt-3 text-sm text-indigo-400 hover:text-indigo-300 underline underline-offset-2 transition-colors cursor-pointer"
-                  >
-                    Start over
-                  </button>
-                )}
+                <p className="text-zinc-200 text-sm mt-1">{errorMessage}</p>
               </div>
+              {viewMode !== 'IDLE' && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="text-xs text-zinc-400 hover:text-zinc-100 underline underline-offset-4 shrink-0 cursor-pointer"
+                >
+                  Start over
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -660,6 +690,11 @@ function AppContent() {
             verdict={verdict}
             qaNotes={qaNotes}
             isRunning={isRunning}
+            tokensUsed={tokensUsed}
+            estimatedTokens={plan?.estimatedTokens ?? verdict?.estimatedTokens ?? 0}
+            tokenLimit={settings.tokenLimit}
+            canRetry={canRetry}
+            onRetry={() => void handleResume()}
             onSubmitAnswer={(qId, ans) => void handleSubmitAnswer(qId, ans)}
             onStop={() => void handleStop()}
             onResume={() => void handleResume()}
@@ -671,11 +706,9 @@ function AppContent() {
         {viewMode === 'LEGACY_HISTORY' && loadedLegacyCase && (
           <section className="space-y-6 animate-fade-in">
             {loadedLegacyCase.userPrompt && (
-              <div className="print-card rounded-2xl border border-indigo-500/25 border-l-4 border-l-indigo-500 bg-slate-900/70 px-5 py-4 print:border print:border-zinc-300 print:border-l-4 print:border-l-zinc-800 print:bg-zinc-50 print:rounded-none">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1 print:text-zinc-600">
-                  Case Prompt
-                </div>
-                <p className="text-sm sm:text-base font-medium text-white leading-relaxed print:text-black">
+              <div className="print-card border-b border-zinc-800 pb-4 print:border-zinc-300">
+                <div className="label-eyebrow mb-1.5 print:text-zinc-600">Case Docket</div>
+                <p className="text-lg font-semibold text-zinc-100 leading-snug print:text-black">
                   {loadedLegacyCase.userPrompt}
                 </p>
               </div>
@@ -694,20 +727,18 @@ function AppContent() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="btn-ghost text-sm inline-flex items-center gap-2 border border-slate-700/50 cursor-pointer"
+                className="btn-secondary cursor-pointer"
               >
-                <span>⚖️</span>
-                <span>Back to New Tournament</span>
+                Back to New Case
               </button>
             </div>
           </section>
         )}
       </main>
 
-      <footer className="border-t border-slate-800/50 py-4 px-4 text-center print:hidden">
-        <p className="text-xs text-slate-500">
-          AI-Courtroom — King-of-the-Hill Multi-Agent Decision Engine • Powered
-          by LangChain + Google Gemini + Tavily
+      <footer className="border-t border-zinc-900 py-4 px-4 text-center print:hidden">
+        <p className="text-[11px] text-zinc-600">
+          AI-Courtroom • Multi-Agent Adversarial Reasoning • LangChain, Gemini &amp; Tavily
         </p>
       </footer>
 

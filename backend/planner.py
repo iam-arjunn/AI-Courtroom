@@ -1,17 +1,17 @@
 """
 4th Agent — Trial Strategist / Planner.
-Evaluates prompt complexity against user hard limits (maxTrials, maxTurnsPerTrial, tokenLimit)
-and returns a clamped TrialPlan with distinct candidates and budget estimates.
+Evaluates prompt complexity against user hard limits (maxTrials, maxTurnsPerTrial, tokenLimit),
+checks for missing critical scope facts (e.g., country/market), uses strict structured output
+with retry/backoff, and clamps output in Python.
 """
 from __future__ import annotations
 
-import json
 import re
-from typing import Any
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
+from llm_utils import extract_text, invoke_structured_with_retry
 from models import PrePlanQuestion, TrialPlan
 
 
@@ -36,18 +36,16 @@ def clamp_plan(
     """Enforce hard Python clamping so estimates never exceed user limits."""
     max_trials = max(1, int(max_trials))
     max_turns_per_trial = max(1, int(max_turns_per_trial))
-    token_limit = max(1150, int(token_limit))  # Minimum for 1 trial, 1 turn
+    token_limit = max(1150, int(token_limit))
 
     t = max(1, min(int(num_trials), max_trials))
     turns = max(1, min(int(turns_per_trial), max_turns_per_trial))
 
-    # Clamp turns first, then trials, until within token_limit
     while estimate_tokens(t, turns) > token_limit and turns > 1:
         turns -= 1
     while estimate_tokens(t, turns) > token_limit and t > 1:
         t -= 1
 
-    # Deduplicate candidates while preserving order
     clean: list[str] = []
     seen: set[str] = set()
     for c in candidates:
@@ -61,7 +59,6 @@ def clamp_plan(
 
     needed = t + 1
     if len(clean) < needed:
-        # Ensure we always have at least needed distinct candidates
         base_idx = len(clean) + 1
         while len(clean) < needed:
             fallback = f"Option {chr(64 + base_idx) if base_idx <= 26 else base_idx}"
@@ -77,30 +74,34 @@ def clamp_plan(
     return t, turns, clean, est_tokens, est_seconds
 
 
+class _PrePlanQuestionSchema(BaseModel):
+    id: str = Field(default="", description="Short identifier such as pre-1")
+    question: str = Field(description="Concise scope-clarifying question")
+    purpose: str = Field(default="", description="Why this fact changes the candidate list")
+
+
 class _PlannerLLMOutput(BaseModel):
-    num_trials: int = Field(description="Optimal number of trials, <= maxTrials")
-    turns_per_trial: int = Field(description="Turns per counsel per trial, <= maxTurnsPerTrial")
-    candidates: list[str] = Field(description="Distinct candidates of length num_trials + 1")
+    needs_clarification: bool = Field(
+        default=False,
+        description="True ONLY if a critical scope fact (e.g., country/market) is missing.",
+    )
+    clarifying_questions: list[_PrePlanQuestionSchema] = Field(
+        default_factory=list,
+        description="1-3 concise scope questions when needs_clarification is true.",
+    )
+    num_trials: int = Field(default=1, description="Optimal number of trials, <= maxTrials")
+    turns_per_trial: int = Field(
+        default=2,
+        description="Turns per counsel per trial, <= maxTurnsPerTrial",
+    )
+    candidates: list[str] = Field(
+        default_factory=list,
+        description="Distinct candidates of length num_trials + 1 when needs_clarification is false",
+    )
     rationale: str = Field(
         default="",
-        description="Brief 1-sentence reason for this tournament sizing",
+        description="Brief 1-sentence reason for this tournament sizing or clarification request",
     )
-
-
-def _extract_text(content: Any) -> str:
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            if isinstance(item, str):
-                parts.append(item)
-            elif isinstance(item, dict) and item.get("text"):
-                parts.append(str(item["text"]))
-        return " ".join(p.strip() for p in parts if p and p.strip()).strip()
-    if isinstance(content, dict) and content.get("text"):
-        return str(content["text"]).strip()
-    return str(content).strip() if content is not None else ""
 
 
 async def run_planner(
@@ -113,12 +114,7 @@ async def run_planner(
     extra_context: str = "",
     skip_clarification: bool = False,
 ) -> TrialPlan:
-    """
-    Run the 4th Agent (Trial Strategist).
-    Checks first for missing critical scope facts (e.g., country/market for mutual funds,
-    taxes, laws, credit cards, cars, salaries) so candidates are never biased to the US.
-    Clamps final plans strictly to user limits.
-    """
+    """Run the 4th Agent (Trial Strategist) with strict structured output and hard clamping."""
     llm = ChatGoogleGenerativeAI(
         model=model,
         google_api_key=gemini_api_key,
@@ -157,15 +153,13 @@ async def run_planner(
         "Formula: estimated_tokens = num_trials * ((2 * turns_per_trial * 350) + 450)\n\n"
         "Rules:\n"
         f"{clarification_rule}\n"
-        "1. Return strictly JSON with keys: needs_clarification, clarifying_questions, "
-        "num_trials, turns_per_trial, candidates, rationale.\n"
-        "2. When needs_clarification is false, candidates MUST contain exactly (num_trials + 1) "
+        "1. When needs_clarification is false, candidates MUST contain exactly (num_trials + 1) "
         "distinct, real, concrete options/candidates relevant to the prompt AND user context "
         "(e.g., Indian funds if India is specified, US funds if US is specified).\n"
-        "3. If the prompt explicitly compares 2 items (A vs B), use num_trials=1 and candidates=[A, B].\n"
-        "4. If the prompt is open-ended (e.g., 'best small-cap fund in India'), pick 3-5 strong, "
+        "2. If the prompt explicitly compares 2 items (A vs B), use num_trials=1 and candidates=[A, B].\n"
+        "3. If the prompt is open-ended (e.g., 'best small-cap fund in India'), pick 3-5 strong, "
         "distinct local candidates within the limits.\n"
-        "5. Never use fictional advocate names. Only list candidate names."
+        "4. Never use fictional advocate names. Only list candidate names."
     )
 
     human_content = prompt
@@ -182,53 +176,56 @@ async def run_planner(
     rationale = "Balanced tournament plan sized to your budget."
 
     try:
-        resp = await llm.ainvoke([
-            ("system", system_prompt),
-            ("human", human_content),
-        ])
-        text = _extract_text(resp.content)
-        match = re.search(r"\{.*\}", text, flags=re.DOTALL)
-        if match:
-            data = json.loads(match.group(0))
-            if can_ask and data.get("needs_clarification"):
-                raw_qs = data.get("clarifying_questions", [])
-                questions: list[PrePlanQuestion] = []
-                for idx, q in enumerate(raw_qs[:3]):
-                    if isinstance(q, dict):
-                        q_text = _extract_text(q.get("question", ""))
-                        if q_text:
-                            questions.append(
-                                PrePlanQuestion(
-                                    id=str(q.get("id") or f"pre-{idx + 1}"),
-                                    question=q_text,
-                                    purpose=_extract_text(q.get("purpose", "")),
-                                )
-                            )
-                    elif isinstance(q, str) and q.strip():
-                        questions.append(
-                            PrePlanQuestion(
-                                id=f"pre-{idx + 1}",
-                                question=q.strip(),
-                                purpose="To choose relevant candidates for your situation.",
-                            )
-                        )
-                if questions:
-                    return TrialPlan(
-                        num_trials=0,
-                        turns_per_trial=0,
-                        candidates=[],
-                        estimated_tokens=0,
-                        estimated_seconds=0,
-                        rationale=_extract_text(data.get("rationale", ""))
-                        or "A couple of quick details are needed before picking candidates.",
-                        needs_clarification=True,
-                        clarifying_questions=questions,
-                    )
+        parsed, _tokens, fallback = await invoke_structured_with_retry(
+            llm,
+            _PlannerLLMOutput,
+            [("system", system_prompt), ("human", human_content)],
+        )
 
-            raw_num_trials = int(data.get("num_trials", raw_num_trials))
-            raw_turns = int(data.get("turns_per_trial", raw_turns))
-            raw_candidates = list(data.get("candidates", []))
-            rationale = str(data.get("rationale", rationale)).strip()
+        if parsed is not None:
+            needs_clarify = parsed.needs_clarification
+            raw_qs = [
+                PrePlanQuestion(
+                    id=q.id or f"pre-{idx + 1}",
+                    question=extract_text(q.question),
+                    purpose=extract_text(q.purpose),
+                )
+                for idx, q in enumerate(parsed.clarifying_questions[:3])
+                if extract_text(q.question)
+            ]
+            raw_num_trials = parsed.num_trials
+            raw_turns = parsed.turns_per_trial
+            raw_candidates = list(parsed.candidates)
+            rationale = extract_text(parsed.rationale) or rationale
+        else:
+            needs_clarify = bool(fallback.get("needs_clarification", False))
+            raw_qs = []
+            for idx, q in enumerate((fallback.get("clarifying_questions") or [])[:3]):
+                if isinstance(q, dict) and extract_text(q.get("question", "")):
+                    raw_qs.append(
+                        PrePlanQuestion(
+                            id=str(q.get("id") or f"pre-{idx + 1}"),
+                            question=extract_text(q.get("question", "")),
+                            purpose=extract_text(q.get("purpose", "")),
+                        )
+                    )
+            raw_num_trials = int(fallback.get("num_trials", raw_num_trials))
+            raw_turns = int(fallback.get("turns_per_trial", raw_turns))
+            raw_candidates = list(fallback.get("candidates", []))
+            rationale = extract_text(fallback.get("rationale", rationale)) or rationale
+
+        if can_ask and needs_clarify and raw_qs:
+            return TrialPlan(
+                num_trials=0,
+                turns_per_trial=0,
+                candidates=[],
+                estimated_tokens=0,
+                estimated_seconds=0,
+                rationale=rationale
+                or "A couple of quick details are needed before picking candidates.",
+                needs_clarification=True,
+                clarifying_questions=raw_qs,
+            )
     except Exception:
         if " vs " in prompt.lower() or " versus " in prompt.lower():
             raw_num_trials = 1

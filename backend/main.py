@@ -1,6 +1,5 @@
 """
-FastAPI application for AI-Courtroom backend.
-Supports both the King-of-the-Hill Tournament Engine (v2) and legacy single-case endpoints.
+FastAPI application for AI-Courtroom v3 King-of-the-Hill Tournament Engine.
 
 Run with:
   cd backend
@@ -10,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import uuid
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -19,15 +19,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sse_starlette.sse import EventSourceResponse
 
 from models import (
-    CaseStartRequest,
-    ClarifyRequest,
     TestConnectionRequest,
     TournamentAnswerRequest,
     TournamentPlanRequest,
     TournamentStartRequest,
     TrialPlan,
 )
-from orchestrator import CaseState, active_cases, run_case_orchestrator
 from planner import run_planner
 from tournament_orchestrator import (
     TournamentSession,
@@ -40,11 +37,11 @@ from tournament_orchestrator import (
 )
 
 
-def _cancel_state(case_state: CaseState) -> None:
-    case_state.cancelled = True
-    case_state.clarify_event.set()
-    if case_state.task is not None and not case_state.task.done():
-        case_state.task.cancel()
+def _get_cors_origins() -> list[str]:
+    """Read allowed CORS origins from CORS_ORIGINS env var (comma-separated)."""
+    raw = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return origins or ["http://localhost:5173"]
 
 
 async def _session_cleanup_loop() -> None:
@@ -58,9 +55,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     yield
     cleanup_task.cancel()
-    for cs in list(active_cases.values()):
-        _cancel_state(cs)
-    active_cases.clear()
     for ts in list(active_tournaments.values()):
         ts.stop_requested = True
         ts.clarify_event.set()
@@ -72,20 +66,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(
     title="AI-Courtroom API",
     description="Multi-agent King-of-the-Hill tournament decision engine — LangChain + Gemini + Tavily",
-    version="3.0.0",
+    version="3.1.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-# ─── Tournament Engine Endpoints (v3) ────────────────────────────────────────────
+# ─── Tournament Engine Endpoints ─────────────────────────────────────────────────
 
 
 @app.post("/api/tournament/plan", response_model=TrialPlan)
@@ -208,26 +202,23 @@ async def stop_tournament(session_id: str) -> dict[str, str]:
 
 @app.post("/api/tournament/{session_id}/resume")
 async def resume_tournament(session_id: str, raw_req: Request) -> EventSourceResponse:
-    """Re-attaches SSE stream from next_trial using saved session state."""
+    """Re-attaches SSE stream from next_trial using saved session state (also used for Retry)."""
     session = active_tournaments.get(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Tournament session not found or expired.")
 
-    # Drain any stale terminal event from previous run
     while not session.event_queue.empty():
         try:
             session.event_queue.get_nowait()
         except asyncio.QueueEmpty:
             break
 
-    # Wait briefly if a previous task is winding down after stop
     if session.task is not None and not session.task.done() and session.stop_requested:
         try:
             await asyncio.wait_for(asyncio.shield(session.task), timeout=10.0)
         except asyncio.TimeoutError:
             session.task.cancel()
 
-    # Replay pending question if reconnecting mid-question
     if session.pending_question is not None:
         pq = session.pending_question
         await session.push_event("ask_user", {
@@ -263,66 +254,6 @@ async def resume_tournament(session_id: str, raw_req: Request) -> EventSourceRes
                 session.clarify_event.set()
 
     return EventSourceResponse(event_generator())
-
-
-# ─── Legacy Single-Case Endpoints (Preserved) ────────────────────────────────────
-
-
-@app.post("/api/case/start")
-async def start_case(request: CaseStartRequest) -> dict[str, str]:
-    if not request.gemini_api_key.strip():
-        raise HTTPException(status_code=400, detail="Gemini API key is required.")
-    case_id = str(uuid.uuid4())
-    case_state = CaseState(case_id=case_id, request=request)
-    active_cases[case_id] = case_state
-    case_state.task = asyncio.create_task(run_case_orchestrator(case_state))
-    return {"caseId": case_id}
-
-
-@app.get("/api/case/{case_id}/stream")
-async def stream_case_events(case_id: str, request: Request) -> EventSourceResponse:
-    if case_id not in active_cases:
-        raise HTTPException(status_code=404, detail="Case not found.")
-    case_state = active_cases[case_id]
-
-    async def event_generator() -> AsyncGenerator[dict[str, str], None]:
-        try:
-            while True:
-                if await request.is_disconnected():
-                    _cancel_state(case_state)
-                    break
-                try:
-                    event = await asyncio.wait_for(case_state.event_queue.get(), timeout=30.0)
-                    yield event
-                    if event.get("event") in ("complete", "error"):
-                        break
-                except asyncio.TimeoutError:
-                    yield {"comment": "keepalive"}
-                    continue
-        finally:
-            active_cases.pop(case_id, None)
-
-    return EventSourceResponse(event_generator())
-
-
-@app.post("/api/case/{case_id}/clarify")
-async def submit_clarification(case_id: str, request: ClarifyRequest) -> dict[str, str]:
-    if case_id not in active_cases:
-        raise HTTPException(status_code=404, detail="Case not found.")
-    case_state = active_cases[case_id]
-    case_state.clarify_answers = request.answers
-    case_state.clarify_event.set()
-    return {"status": "ok"}
-
-
-@app.post("/api/case/{case_id}/cancel")
-async def cancel_case(case_id: str) -> dict[str, str]:
-    if case_id not in active_cases:
-        raise HTTPException(status_code=404, detail="Case not found.")
-    case_state = active_cases[case_id]
-    _cancel_state(case_state)
-    await case_state.push_event("error", {"message": "Case cancelled by user."})
-    return {"status": "cancelled"}
 
 
 # ─── Utility Endpoints ───────────────────────────────────────────────────────────
@@ -382,6 +313,5 @@ async def list_models(request: TestConnectionRequest) -> dict[str, list[dict[str
 async def health_check() -> dict[str, object]:
     return {
         "status": "healthy",
-        "activeCases": len(active_cases),
         "activeTournaments": len(active_tournaments),
     }

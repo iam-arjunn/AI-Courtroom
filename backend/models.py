@@ -145,12 +145,29 @@ class SourceItem(CamelModel):
     url: str
 
 
+class FactCheckResult(CamelModel):
+    status: str = "UNVERIFIED"  # "VERIFIED" | "PARTIAL" | "UNVERIFIED"
+    note: str = ""
+    flagged_claims: list[str] = Field(default_factory=list)
+
+
+class JudgeVote(CamelModel):
+    judge_role: str
+    score_counsel1: float
+    score_counsel2: float
+    winner_seat: str  # "c1" | "c2"
+    winner_candidate: str
+    rationale: str
+    key_point: str = ""
+
+
 class TranscriptEntry(CamelModel):
     speaker: str
     seat: str  # "c1" | "c2"
     candidate: str
     turn: int
     argument: str
+    verification: Optional[FactCheckResult] = None
 
 
 class MidTrialQuestion(CamelModel):
@@ -194,6 +211,10 @@ class TrialResult(CamelModel):
     key_points: list[str]
     judge_reasoning: str
     summary_for_next_trial: str = ""
+    vote_tally: str = ""
+    unanimous: bool = True
+    jury_votes: list[JudgeVote] = Field(default_factory=list)
+    tokens_used: int = 0
     sources: list[SourceItem] = Field(default_factory=list)
     transcript: list[TranscriptEntry] = Field(default_factory=list)
 
@@ -209,6 +230,8 @@ class TournamentVerdict(CamelModel):
     executive_summary: str
     decisive_factors: list[str]
     conditions_or_next_steps: list[str]
+    tokens_used: int = 0
+    estimated_tokens: int = 0
     trials: list[TrialResult] = Field(default_factory=list)
     qa_notes: list[MidTrialQuestion] = Field(default_factory=list)
 
@@ -236,6 +259,8 @@ class TournamentStartRequest(CamelModel):
     token_limit: int = 16000
     allow_mid_trial_questions: bool = True
     max_questions_per_trial: int = 1
+    enable_jury_panel: bool = True
+    enable_fact_check: bool = True
     extra_context: str = ""
     plan: Optional[TrialPlan] = None
 
