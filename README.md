@@ -262,6 +262,3 @@ AI-Courtroom/
 
 ---
 
-## License
-
-MIT
